@@ -108,7 +108,7 @@ def ponte_vivo():
     import json
     import urllib.request
     try:
-        with urllib.request.urlopen(URL + "/saude", timeout=4) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/saude", timeout=3) as r:
             d = json.loads(r.read())
         return d.get("parado", 0) < 30 or d.get("fila", 0) < 60
     except Exception:
@@ -130,7 +130,7 @@ def liberar_porta():
     """True se a porta ficou livre pra este Ponte abrir; False se tem outro Ponte bom rodando (mostra ele)."""
     import subprocess
     import time
-    for _ in range(20):   # copia que travou pode levar uns segundos pra terminar de fechar
+    for _ in range(8):   # copia que travou pode levar uns segundos pra terminar de fechar
         if not port_busy():
             return True
         if ponte_vivo():
