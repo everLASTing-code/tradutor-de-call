@@ -4,6 +4,7 @@ Se o Windows mostrar "O Windows protegeu o computador", clica em "Mais informaç
 
 **Novo na 0.1.9:**
 - Placa de vídeo forte (RTX 2060 6 GB pra cima) agora baixa de verdade o modelo grande de transcrição (~3 GB, em segundo plano, só na primeira vez). Na 0.1.8 o download não acontecia.
+- Se a transcrição travar no meio da call, o app percebe em uns 25 segundos e reabre sozinho.
 - Se a placa não aceitar um formato, o app tenta o próximo na própria placa em vez de cair pro processador.
 
 **Novo na 0.1.8:**

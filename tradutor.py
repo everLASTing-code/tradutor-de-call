@@ -824,6 +824,7 @@ def main_loop(in_q, model, en2pt):
 
     while True:
         raw = [in_q.get()]
+        state["beat"] = time.time()   # sinal de vida pro vigia (travou = para de bater)
         # junta o que estiver acumulado (se a transcricao atrasou)
         while not in_q.empty():
             raw.append(in_q.get())
@@ -1357,6 +1358,24 @@ def load_final_model(WhisperModel):
         log("large-v3 nao carregou, fica o turbo:", repr(e)[:200])
 
 
+RESTART = None   # a janela (.pyw) coloca aqui como reabrir o programa
+
+
+def watchdog(in_q):
+    """30/11: o app travou no meio da call semanal (parou dentro do Whisper e nunca mais voltou).
+    Se o audio esta chegando (fila cheia) e a transcricao nao anda ha 25 s, reabre o programa sozinho."""
+    while True:
+        time.sleep(5)
+        beat = state.get("beat") or time.time()
+        if not state.get("paused") and in_q.qsize() > 60 and time.time() - beat > 25:
+            log(f"TRAVOU: transcricao parada ha {time.time() - beat:.0f} s com {in_q.qsize()} blocos esperando; reabrindo")
+            try:
+                if RESTART:
+                    RESTART()
+            finally:
+                os._exit(3)
+
+
 def start(block=True):
     """Carrega modelos, liga captura e servidor. block=False devolve o servidor rodando numa thread."""
     global en2pt, pt2en
@@ -1389,6 +1408,8 @@ def start(block=True):
     q = queue.Queue()
     threading.Thread(target=capture_loop, args=(q,), daemon=True).start()
     threading.Thread(target=main_loop, args=(q, model, en2pt), daemon=True).start()
+    state["beat"] = time.time()
+    threading.Thread(target=watchdog, args=(q,), daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     srv.daemon_threads = True
     log(f"pronto: http://localhost:{PORT}")

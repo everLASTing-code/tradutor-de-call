@@ -228,6 +228,12 @@ def boot(window, api):
             if baixando:
                 threading.Thread(target=contador, daemon=True).start()
             import tradutor
+
+            def reabrir():   # o vigia achou a transcricao travada: abre outra copia e esta fecha (30/11)
+                import subprocess
+                args = [sys.executable] + ([] if FROZEN else [os.path.abspath(__file__)])
+                subprocess.Popen(args, cwd=HERE, close_fds=True)
+            tradutor.RESTART = reabrir
             try:
                 tradutor.start(block=False)
             finally:
