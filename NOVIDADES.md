@@ -2,6 +2,12 @@
 
 Se o Windows mostrar "O Windows protegeu o computador", clica em "Mais informações" e em "Executar assim mesmo". O aviso aparece porque o instalador não tem assinatura paga.
 
+**Novo na 0.2.0:**
+- Não trava mais quando outro programa usa a placa de vídeo (render no Premiere/Media Encoder, jogo). Se a placa estiver ocupada, a transcrição roda no processador e volta pra placa sozinha quando ela liberar.
+- Se a placa travar ou der erro no meio da call, a transcrição passa pro processador na hora, sem fechar a janela.
+- Abrir o app de novo com um Ponte travado aberto: o novo fecha o travado e assume, em vez de mostrar a janela parada.
+- Mais rápido com inglês com sotaque: a frase não é mais cortada em pedaços à toa (cada pedaço custava quase 1 s a mais).
+
 **Novo na 0.1.9:**
 - Placa de vídeo forte (RTX 2060 6 GB pra cima) agora baixa de verdade o modelo grande de transcrição (~3 GB, em segundo plano, só na primeira vez). Na 0.1.8 o download não acontecia.
 - Se a transcrição travar no meio da call, o app percebe em uns 25 segundos e reabre sozinho.

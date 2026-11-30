@@ -21,8 +21,18 @@ DATA = os.environ.get("TRADUTOR_DADOS") or (
     os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "TradutorDeCall") if FROZEN else HERE)
 os.makedirs(DATA, exist_ok=True)
 
+if "--testar-placa" in sys.argv:   # 30/11: teste da placa num processo separado (se morrer, morre so o teste)
+    sys.stdout = sys.stderr = open(os.devnull, "w")
+    import tradutor
+    sys.exit(tradutor.testar_placa(sys.argv[sys.argv.index("--testar-placa") + 1:]))
+
 # sem console: tudo que o programa imprime vai pra um arquivo de log
 log_path = os.path.join(DATA, "tradutor_log_teste.txt" if os.environ.get("TRADUTOR_TESTE") == "1" else "tradutor_log.txt")
+try:   # guarda o log da vez anterior (se travou, o motivo fica la)
+    if os.path.exists(log_path):
+        os.replace(log_path, log_path.replace(".txt", "_anterior.txt"))
+except OSError:
+    pass
 _log = open(log_path, "w", encoding="utf-8", buffering=1)
 sys.stdout = sys.stderr = _log
 
@@ -90,6 +100,54 @@ def toggle_capture_key():
 def port_busy():
     with socket.socket() as s:
         return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
+def ponte_vivo():
+    """O Ponte que esta na porta ainda transcreve? (30/11: um Ponte travado/fechando segurava a porta
+    e a janela nova so mostrava ele, parado.)"""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(URL + "/saude", timeout=4) as r:
+            d = json.loads(r.read())
+        return d.get("parado", 0) < 30 or d.get("fila", 0) < 60
+    except Exception:
+        return False
+
+
+def dono_da_porta():
+    import subprocess
+    out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
+                         creationflags=0x08000000).stdout
+    for ln in out.splitlines():
+        c = ln.split()
+        if len(c) >= 5 and c[1].endswith(f":{PORT}") and c[3] == "LISTENING":
+            return int(c[4])
+    return None
+
+
+def liberar_porta():
+    """True se a porta ficou livre pra este Ponte abrir; False se tem outro Ponte bom rodando (mostra ele)."""
+    import subprocess
+    import time
+    for _ in range(20):   # copia que travou pode levar uns segundos pra terminar de fechar
+        if not port_busy():
+            return True
+        if ponte_vivo():
+            return False
+        time.sleep(1)
+    pid = dono_da_porta()
+    if pid and pid != os.getpid():
+        nome = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
+                              text=True, creationflags=0x08000000).stdout.lower()
+        if "python" in nome or "tradutordecall" in nome:   # so fecha o proprio Ponte travado, nunca outro programa
+            print("Ponte travado na porta (pid", pid, "): fechando", flush=True)
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, creationflags=0x08000000)
+    for _ in range(15):
+        if not port_busy():
+            return True
+        time.sleep(1)
+    return False
 
 
 class Api:
@@ -192,7 +250,7 @@ def boot(window, api):
     if os.path.isfile(_ico):
         janela_win.set_icon(janela_win.hwnd(), _ico)
     try:
-        if not port_busy():
+        if not port_busy() or liberar_porta():
             # primeira abertura num PC novo: baixa os arquivos da placa e libera o download dos modelos,
             # mostrando na pilula o que esta fazendo
             import primeira_vez

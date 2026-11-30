@@ -673,13 +673,13 @@ def pick_block(name, d):
 
 
 # ---------------------------------------------------------------- transcricao
-def main_loop(in_q, model, en2pt):
+def main_loop(in_q, model, en2pt, gen=0):
     buf = []          # blocos da frase atual
     pre = []          # 0,3 s antes da fala
     silent = 0.0
     speaking = False
     last_partial = 0.0
-    seg_id = 0
+    seg_id = gen * 100000   # laco novo depois de uma trava: ids nao batem com os do laco antigo
     aclock = 0.0      # relogio do audio (s ouvidos): mede pausa de verdade, mesmo se a transcricao atrasar
     last_level_sent = 0.0
 
@@ -693,18 +693,29 @@ def main_loop(in_q, model, en2pt):
         txt = " ".join(h["en"] for h in history[-3:] if not h.get("mine") and now - h.get("ts", 0) < 40)
         return txt[-200:]
 
+    def ingles(l, p, probs, minimo):
+        """(30/11, otimizacao) Ingles com sotaque (indiano, europeu) dava 0,7-0,85 de certeza e a frase era
+        cortada em 3 pedacos, cada um com uma passada inteira do Whisper (~0,8 s cada na 1060).
+        O corte so existe pra tirar portugues: se ingles e o mais provavel e portugues nem aparece, ja vale."""
+        if l != "en":
+            return False
+        if p >= minimo:
+            return True
+        pt = next((q for c, q in (probs or []) if c == "pt"), 0.0)
+        return p >= 0.55 and pt < 0.08
+
     def english_only(audio):
         """Devolve (audio so com os trechos em ingles, outra lingua ouvida). (None, lingua) se nada for ingles.
         Corta a fala em ate 3 pedacos, no ponto mais silencioso perto de cada divisao, e detecta a lingua de cada um."""
         dur = len(audio) / SR
         # velocidade (LAST 22/11, "muito lento"): olha a frase inteira primeiro; se for ingles com certeza,
         # nao corta em pedacos (cada deteccao custa uma passada inteira do Whisper na placa)
-        l, p, _ = model.detect_language(audio)
+        l, p, probs = model.detect_language(audio)
         log(f"lingua da frase toda ({dur:.1f}s): {l} {p:.2f}")
-        if l == "en" and p >= 0.9:
+        if ingles(l, p, probs, 0.9):
             return audio, None
         if dur < 3.5:
-            return (audio, None) if (l == "en" and p >= 0.85) else (None, l if l != "en" else "?")
+            return (audio, None) if ingles(l, p, probs, 0.85) else (None, l if l != "en" else "?")
         k = 2 if dur < 7 else 3
         cuts = [0]
         if k > 1:
@@ -719,9 +730,9 @@ def main_loop(in_q, model, en2pt):
         cuts.append(len(audio))
         keep, other = [], None
         for a, b in zip(cuts, cuts[1:]):
-            l, p, _ = model.detect_language(audio[a:b])
+            l, p, probs = model.detect_language(audio[a:b])
             log(f"lingua do trecho {a / SR:.1f}-{b / SR:.1f}s: {l} {p:.2f}")
-            if l == "en" and p >= 0.85:
+            if ingles(l, p, probs, 0.85):
                 keep.append(audio[a:b])
             elif l != "en":
                 other = other or l
@@ -732,6 +743,24 @@ def main_loop(in_q, model, en2pt):
         return np.concatenate(keep), other
 
     def transcribe(audio, final):
+        """Erro da placa (ex.: sem memoria porque outro programa pegou) nao para a transcricao (30/11)."""
+        nonlocal model
+        if MODELS.get("live") is not None and MODELS["live"] is not model:
+            model = MODELS["live"]   # voltou pra placa ou caiu pro processador
+        try:
+            return _transcribe(audio, final)
+        except Exception as e:
+            log("erro ao transcrever:", repr(e)[:200])
+            if not MODELS["gpu"]:
+                return "", "?"
+            model = caiu_pro_processador(repr(e))
+            try:
+                return _transcribe(audio, final)
+            except Exception as e2:
+                log("erro ao transcrever no processador:", repr(e2)[:200])
+                return "", "?"
+
+    def _transcribe(audio, final):
         """Devolve (texto, idioma). No modo microfone detecta PT ou EN sozinho."""
         # filtro "so ingles" (LAST 22/11): o Whisper detecta a lingua da frase; se nao for ingles, ignora
         # (ex.: call com amigos em PT-BR). No microfone nao vale: la ele fala PT pra virar ingles.
@@ -747,8 +776,8 @@ def main_loop(in_q, model, en2pt):
                 # no modo Tempo real nao confere a lingua (so a regua de certeza la embaixo)
                 lc = lang_cache.get(seg_id)
                 if sp["det"] != "none" and not (lc and time.time() - lc < 1.5):
-                    l, p, _ = model.detect_language(audio[-int(2.5 * SR):])
-                    if l != "en" or p < 0.85:
+                    l, p, probs = model.detect_language(audio[-int(2.5 * SR):])
+                    if not ingles(l, p, probs, 0.85):
                         lang_cache.pop(seg_id, None)
                         not_en.add(seg_id)
                         return "", (l if l != "en" else "?")
@@ -824,6 +853,8 @@ def main_loop(in_q, model, en2pt):
 
     while True:
         raw = [in_q.get()]
+        if state.get("gen", 0) != gen:
+            return   # este laco ficou preso na placa e outro ja assumiu
         state["beat"] = time.time()   # sinal de vida pro vigia (travou = para de bater)
         # junta o que estiver acumulado (se a transcricao atrasou)
         while not in_q.empty():
@@ -1007,6 +1038,9 @@ class H(BaseHTTPRequestHandler):
                 with clients_lock:
                     if q in clients:
                         clients.remove(q)
+        elif self.path == "/saude":
+            self._json({"parado": round(time.time() - (state.get("beat") or time.time()), 1),
+                        "fila": state["q"].qsize() if state.get("q") else 0, "modelo": MODELS.get("nome", "")})
         elif self.path == "/config":
             c = load_conf()
             self._json({**ia_status(c), "notas": c.get("notas", ""), "only_en": state.get("only_en", True),
@@ -1260,19 +1294,21 @@ def do_update():
     return {"ok": True}
 
 
-MODELS = {"final": None, "nome": "", "placa": ""}
+MODELS = {"final": None, "nome": "", "placa": "", "live": None, "gpu": False}
 
 
 def gpu_info():
     """Nome, memoria (MB) e geracao (compute capability) da placa NVIDIA, pelo nvidia-smi. None se nao tiver."""
     try:
         flags = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW: nao pisca janela preta
-        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,compute_cap", "--format=csv,noheader,nounits"],
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,compute_cap,memory.free,utilization.gpu",
+                              "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=6, creationflags=flags).stdout.strip().splitlines()
         best = None
         for ln in out:
-            n, mem, cc = [x.strip() for x in ln.split(",")]
-            g = {"nome": n, "mem": int(float(mem)), "cc": float(cc)}
+            n, mem, cc, livre, uso = [x.strip() for x in ln.split(",")]
+            num = lambda v, d: float(v) if v.replace(".", "", 1).isdigit() else d
+            g = {"nome": n, "mem": int(num(mem, 0)), "cc": num(cc, 0), "livre": int(num(livre, 99999)), "uso": num(uso, 0)}
             if not best or g["mem"] > best["mem"]:
                 best = g
         return best
@@ -1348,6 +1384,10 @@ def load_final_model(WhisperModel):
     try:
         log("placa forte: preparando o large-v3 pra frase final (a 1a vez baixa ~3 GB)...")
         path = os.environ.get("TRADUTOR_MODELO_FINAL") or baixar_final()
+        g = gpu_info()
+        if g and g["livre"] < 3800:
+            log(f"large-v3 fica pra depois: so {g['livre']} MB livres na placa")
+            return
         fm, ct = cuda_model(WhisperModel, path, [os.environ["TRADUTOR_FINAL_CT"]] if os.environ.get("TRADUTOR_FINAL_CT")
                             else ["float16", "int8_float16", "int8"])
         MODELS["final"] = fm
@@ -1360,20 +1400,174 @@ def load_final_model(WhisperModel):
 
 RESTART = None   # a janela (.pyw) coloca aqui como reabrir o programa
 
+# ---------------------------------------------------------------- placa ocupada (30/11)
+# Na call semanal o Ponte travou 2x e morreu 1x enquanto o Media Encoder renderizava na mesma placa
+# (1060 em 93%, 4,7 de 6 GB). Morrer ao abrir o modelo na placa nao da erro pra pegar: o processo some.
+# Por isso: se a placa esta ocupada (ou a ultima tentativa nela deu errado) o Ponte comeca no processador
+# e volta pra placa sozinho quando ela liberar, depois de testar num processo separado.
+GPU_MARK = os.path.join(DATA, "placa_ocupada.txt")
+CPU_MODEL = os.environ.get("TRADUTOR_MODELO_CPU", "small")
+PARTIAL_GPU = CFG["partial_every"]
+
+
+def marcar_placa(motivo):
+    try:
+        with open(GPU_MARK, "w", encoding="utf8") as f:
+            f.write(f"{time.time():.0f} {motivo}")
+    except OSError:
+        pass
+
+
+def placa_marcada():
+    """Motivo, se a placa deu problema nas ultimas 3 h (travou, morreu abrindo, erro)."""
+    try:
+        with open(GPU_MARK, encoding="utf8") as f:
+            t, _, motivo = f.read().partition(" ")
+        return motivo or "?" if time.time() - float(t) < 3 * 3600 else None
+    except (OSError, ValueError):
+        return None
+
+
+def limpar_placa():
+    try:
+        os.remove(GPU_MARK)
+    except OSError:
+        pass
+
+
+def memoria_precisa(tier):
+    return 1100 if tier == "basica" else 2000   # medido 30/11: turbo int8 usa ~0,9 GB; float16 ~1,7 GB
+
+
+def tipos(tier):
+    return ["int8"] if tier == "basica" else ["float16", "int8_float16", "int8"]
+
+
+def testar_placa(args):
+    """Roda num processo separado (Ponte --testar-placa modelo tipo): abre o modelo na placa e ouve 1 s de silencio.
+    Se a placa estiver sem memoria e o processo morrer, morre so o teste, nao o Ponte."""
+    try:
+        from faster_whisper import WhisperModel
+        m = WhisperModel(args[0], device="cuda", compute_type=args[1])
+        m.transcribe(np.zeros(SR, dtype=np.float32), language="en")
+        return 0
+    except Exception:
+        return 1
+
+
+def placa_passa_no_teste(ct):
+    args = [sys.executable] + ([] if FROZEN else [os.path.join(HERE, "Tradutor de call.pyw")])
+    try:
+        flags = 0x08000000 if os.name == "nt" else 0
+        r = subprocess.run(args + ["--testar-placa", CFG["whisper"], ct], timeout=120, creationflags=flags,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=HERE)
+        return r.returncode == 0
+    except Exception as e:
+        log("teste da placa nao rodou:", repr(e)[:120])
+        return False
+
+
+def usar_processador(WhisperModel):
+    CFG["partial_every"] = 1.2
+    MODELS["gpu"] = False
+    MODELS["final"] = None
+    MODELS["nome"] = CPU_MODEL + " (processador)"
+    # "small" (e nao "small.en"): entende varias linguas, entao o filtro "so ingles" continua valendo
+    return WhisperModel(CPU_MODEL, device="cpu", compute_type="int8", cpu_threads=max(2, (os.cpu_count() or 4) - 2))
+
+
+def voltar_pra_placa(WhisperModel, tier):
+    """No processador por causa da placa ocupada: a cada 30 s olha a placa; livre 3x seguidas, testa
+    num processo separado e, passando, troca o modelo no meio da call (sem reabrir)."""
+    if VOLTANDO.locked():
+        return
+    with VOLTANDO:
+        livre_seguido = 0
+        while not MODELS["gpu"]:
+            time.sleep(30)
+            g = gpu_info()
+            if not g:
+                return
+            livre_seguido = livre_seguido + 1 if g["livre"] >= memoria_precisa(tier) + 200 and g["uso"] < 40 else 0
+            if livre_seguido < 3:
+                continue
+            ct = tipos(tier)[0]
+            if not placa_passa_no_teste(ct):
+                log("placa livre mas o teste falhou; continuo no processador")
+                livre_seguido = 0
+                continue
+            try:
+                model, ct = cuda_model(WhisperModel, CFG["whisper"], tipos(tier))
+            except Exception as e:
+                log("nao voltou pra placa:", repr(e)[:150])
+                livre_seguido = 0
+                continue
+            CFG["partial_every"] = PARTIAL_GPU
+            MODELS.update(live=model, gpu=True, nome=f"{CFG['whisper']} ({ct})")
+            limpar_placa()
+            log("placa liberou: voltei pro", MODELS["nome"])
+            broadcast({"type": "model", "nome": MODELS["nome"], "placa": MODELS["placa"]})
+            if tier == "forte" and os.environ.get("TRADUTOR_SO_TURBO") != "1":
+                load_final_model(WhisperModel)
+
+
+VOLTANDO = threading.Lock()
+PLACA = {"tier": "basica", "WhisperModel": None}
+
+
+def caiu_pro_processador(motivo):
+    """Erro da placa no meio da call: troca pro processador na hora e tenta voltar depois."""
+    marcar_placa(motivo)
+    W = PLACA["WhisperModel"]
+    m = usar_processador(W)
+    MODELS["live"] = m
+    log("placa deu erro no meio da call; segui no processador:", motivo[:150])
+    broadcast({"type": "model", "nome": MODELS["nome"], "placa": MODELS["placa"]})
+    threading.Thread(target=voltar_pra_placa, args=(W, PLACA["tier"]), daemon=True).start()
+    return m
+
 
 def watchdog(in_q):
-    """30/11: o app travou no meio da call semanal (parou dentro do Whisper e nunca mais voltou).
-    Se o audio esta chegando (fila cheia) e a transcricao nao anda ha 25 s, reabre o programa sozinho."""
+    """30/11: o app travou no meio da call semanal (parou dentro do Whisper, na placa disputada com o Media Encoder).
+    - travou na placa (fila cheia e nada andando ha 25 s): passa pro processador na hora, sem fechar a janela;
+      um laco novo assume a fila e o antigo, preso na placa, sai sozinho se um dia destravar.
+    - travou no processador: reabre o programa (ultimo recurso).
+    - so lento na placa porque outro programa esta usando (8 s+ atrasado por 15 s): passa pro processador."""
+    lento = 0
     while True:
         time.sleep(5)
         beat = state.get("beat") or time.time()
-        if not state.get("paused") and in_q.qsize() > 60 and time.time() - beat > 25:
-            log(f"TRAVOU: transcricao parada ha {time.time() - beat:.0f} s com {in_q.qsize()} blocos esperando; reabrindo")
+        parado = time.time() - beat
+        if state.get("paused"):
+            lento = 0
+            continue
+        if in_q.qsize() > 60 and parado > 25:
+            log(f"TRAVOU: transcricao parada ha {parado:.0f} s com {in_q.qsize()} blocos esperando")
+            if MODELS["gpu"]:
+                try:
+                    m = caiu_pro_processador("travou na placa")
+                    state["gen"] = state.get("gen", 0) + 1
+                    state["beat"] = time.time()
+                    threading.Thread(target=main_loop, args=(in_q, m, en2pt, state["gen"]), daemon=True).start()
+                    log("segui no processador sem fechar (laco", state["gen"], ")")
+                    continue
+                except Exception as e:
+                    log("nao deu pra seguir no processador:", repr(e)[:150])
+            log("reabrindo o programa")
             try:
                 if RESTART:
                     RESTART()
             finally:
                 os._exit(3)
+        if MODELS["gpu"] and in_q.qsize() > 80 and parado < 25:
+            lento += 1
+            g = gpu_info()
+            if lento >= 3 and g and g["uso"] > 80:
+                log(f"placa disputada ({g['uso']:.0f}% de uso, {in_q.qsize() / 10:.0f} s atrasado)")
+                caiu_pro_processador("placa disputada por outro programa")
+                lento = 0
+        else:
+            lento = 0
 
 
 def start(block=True):
@@ -1384,30 +1578,39 @@ def start(block=True):
     state["speed"] = load_conf().get("velocidade", "equil")
     from faster_whisper import WhisperModel
     log("carregando modelos (uns segundos)...")
+    PLACA["WhisperModel"] = WhisperModel
+    g = None if os.environ.get("TRADUTOR_SEM_GPU") == "1" else gpu_info()
+    tier = os.environ.get("TRADUTOR_PLACA") or gpu_tier(g)
+    PLACA["tier"] = tier
+    MODELS["placa"] = (g or {}).get("nome", "")
     try:  # placa de video + modelo grande
-        if os.environ.get("TRADUTOR_SEM_GPU") == "1":   # PC sem placa NVIDIA: nem tenta (nao baixa o modelo grande a toa)
+        if not g:   # PC sem placa NVIDIA: nem tenta (nao baixa o modelo grande a toa)
             raise RuntimeError("sem placa NVIDIA")
-        g = gpu_info()
-        tier = os.environ.get("TRADUTOR_PLACA") or gpu_tier(g)
-        MODELS["placa"] = (g or {}).get("nome", "")
-        model, ct = cuda_model(WhisperModel, CFG["whisper"], ["int8"] if tier == "basica" else ["float16", "int8_float16", "int8"])
-        MODELS["nome"] = f"{CFG['whisper']} ({ct})"
+        motivo = placa_marcada()
+        if motivo:
+            raise RuntimeError(f"a placa deu problema ha pouco ({motivo})")
+        if g["livre"] < memoria_precisa(tier) or g["uso"] > 70:
+            raise RuntimeError(f"placa ocupada por outro programa ({g['livre']} MB livres, {g['uso']:.0f}% de uso)")
+        marcar_placa("morreu abrindo o modelo")   # se o processo sumir aqui, a proxima abertura vai pro processador
+        model, ct = cuda_model(WhisperModel, CFG["whisper"], tipos(tier))
+        limpar_placa()
+        MODELS.update(gpu=True, nome=f"{CFG['whisper']} ({ct})")
         log("whisper:", CFG["whisper"], ct, "na placa", g, "nivel", tier)
         if tier == "forte" and os.environ.get("TRADUTOR_SO_TURBO") != "1":
             threading.Thread(target=load_final_model, args=(WhisperModel,), daemon=True).start()
-    except Exception as e:  # sem GPU: modelo pequeno no processador
+    except Exception as e:  # sem GPU ou placa ocupada: modelo pequeno no processador
         log("GPU falhou, usando CPU:", repr(e)[:150])
-        CFG["partial_every"] = 1.2
-        # "small" (e nao "small.en"): entende varias linguas, entao o filtro "so ingles" continua valendo
-        model = WhisperModel(os.environ.get("TRADUTOR_MODELO_CPU", "small"), device="cpu", compute_type="int8",
-                             cpu_threads=max(2, (os.cpu_count() or 4) - 2))
-        MODELS["nome"] = os.environ.get("TRADUTOR_MODELO_CPU", "small") + " (processador)"
+        model = usar_processador(WhisperModel)
+        if g:
+            threading.Thread(target=voltar_pra_placa, args=(WhisperModel, tier), daemon=True).start()
     _mt = MT("ooeoeo/opus-mt-tc-big-en-pt-ct2-float16")
     en2pt = lambda t, beam=2: pt_br(_mt(t, beam))
     pt2en = MT("ooeoeo/opus-mt-ROMANCE-en-ct2-float16")
     q = queue.Queue()
+    state["q"] = q
     threading.Thread(target=capture_loop, args=(q,), daemon=True).start()
-    threading.Thread(target=main_loop, args=(q, model, en2pt), daemon=True).start()
+    state["gen"] = 0
+    threading.Thread(target=main_loop, args=(q, model, en2pt, 0), daemon=True).start()
     state["beat"] = time.time()
     threading.Thread(target=watchdog, args=(q,), daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
