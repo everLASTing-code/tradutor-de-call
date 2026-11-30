@@ -853,7 +853,7 @@ def main_loop(in_q, model, en2pt, gen=0):
 
     while True:
         raw = [in_q.get()]
-        if state.get("gen", 0) != gen:
+        if state.get("laco", 0) != gen:
             return   # este laco ficou preso na placa e outro ja assumiu
         state["beat"] = time.time()   # sinal de vida pro vigia (travou = para de bater)
         # junta o que estiver acumulado (se a transcricao atrasou)
@@ -1546,10 +1546,10 @@ def watchdog(in_q):
             if MODELS["gpu"]:
                 try:
                     m = caiu_pro_processador("travou na placa")
-                    state["gen"] = state.get("gen", 0) + 1
+                    state["laco"] = state.get("laco", 0) + 1   # "gen" ja e da captacao: nome proprio (bug 0.2.0)
                     state["beat"] = time.time()
-                    threading.Thread(target=main_loop, args=(in_q, m, en2pt, state["gen"]), daemon=True).start()
-                    log("segui no processador sem fechar (laco", state["gen"], ")")
+                    threading.Thread(target=main_loop, args=(in_q, m, en2pt, state["laco"]), daemon=True).start()
+                    log("segui no processador sem fechar (laco", state["laco"], ")")
                     continue
                 except Exception as e:
                     log("nao deu pra seguir no processador:", repr(e)[:150])
@@ -1609,7 +1609,7 @@ def start(block=True):
     q = queue.Queue()
     state["q"] = q
     threading.Thread(target=capture_loop, args=(q,), daemon=True).start()
-    state["gen"] = 0
+    state["laco"] = 0
     threading.Thread(target=main_loop, args=(q, model, en2pt, 0), daemon=True).start()
     state["beat"] = time.time()
     threading.Thread(target=watchdog, args=(q,), daemon=True).start()

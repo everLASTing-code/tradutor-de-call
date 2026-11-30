@@ -2,6 +2,9 @@
 
 Se o Windows mostrar "O Windows protegeu o computador", clica em "Mais informações" e em "Executar assim mesmo". O aviso aparece porque o instalador não tem assinatura paga.
 
+**Novo na 0.2.1:**
+- Corrige a 0.2.0, que parava de captar o áudio uns segundos depois de ligar.
+
 **Novo na 0.2.0:**
 - Não trava mais quando outro programa usa a placa de vídeo (render no Premiere/Media Encoder, jogo). Se a placa estiver ocupada, a transcrição roda no processador e volta pra placa sozinha quando ela liberar.
 - Se a placa travar ou der erro no meio da call, a transcrição passa pro processador na hora, sem fechar a janela.
