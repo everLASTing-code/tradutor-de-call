@@ -2,6 +2,13 @@
 
 Se o Windows mostrar "O Windows protegeu o computador", clica em "Mais informações" e em "Executar assim mesmo". O aviso aparece porque o instalador não tem assinatura paga.
 
+**Novo na 0.1.8:**
+- Painéis maiores, com uma alcinha embaixo pra puxar e deixar da altura que quiser.
+- Call, Responder, Notas e Ajustes abrem ao mesmo tempo.
+- Arrasta Notas ou Responder pelo título pra grudar do lado da call (ou usa o botão no canto). Duplo clique no título volta pra baixo.
+- Notas com caneta, marca-texto, borracha, 5 cores, negrito, itálico, sublinhado, grifar e lista.
+- A transcrição escolhe o modelo pela tua placa de vídeo: placa mais forte usa um modelo melhor. Ajustes mostra qual está em uso.
+
 **Novo na 0.1.7:**
 - Perguntar à call: escreve "o que decidimos sobre a data?" no Responder e aperta Ctrl+Enter. A resposta vem do que foi dito.
 - Resumo da call nas Notas: decisões, tarefas e prazos num clique. Salvar as notas em .md.

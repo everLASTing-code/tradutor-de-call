@@ -27,7 +27,24 @@ button{cursor:pointer;border:0;background:none}
 :focus-visible{outline:1.5px solid var(--crown-ink);outline-offset:2px;border-radius:8px}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 
-#root{width:100%;max-width:640px;margin:0 auto;padding:14px 0 0;display:flex;flex-direction:column;align-items:center;gap:12px}
+/* (30/11, ideias do Luan) janela larga: a coluna do meio tem a call e os painéis empilhados; Notas e Responder
+   podem ser arrastados pra grudar do lado da call (docas esquerda e direita) e voltar */
+:root{--cw:min(720px,calc(100vw - 32px));--dw:min(460px,calc((100vw - var(--cw)) / 2 - 24px));--lh:380px;--nh:340px}
+#root{width:100%;margin:0 auto;padding:14px 0 0;display:flex;flex-direction:column;align-items:center;gap:12px}
+#stage{width:100%;display:grid;grid-template-columns:1fr var(--cw) 1fr;column-gap:12px;align-items:start}
+#center,.dock{display:flex;flex-direction:column;gap:12px;min-width:0;max-height:calc(100vh - 100px)}
+/* sem espaço na tela: a call e as notas encolhem (até um mínimo) em vez de passar do fim da janela */
+#center>.panel,.dock>.panel{flex-shrink:0;min-height:0} #center>#pCall,#center>#pNotes,.dock>#pNotes{flex-shrink:1}
+#pNotes .box{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+.dock{width:var(--dw)} #dockL{justify-self:end} #dockR{justify-self:start}
+#pCall{order:0} #pAsk{order:1} #pNotes{order:2} #pSet{order:3}
+.panel.lifted{position:fixed;z-index:50;box-shadow:0 0 0 1px var(--line2)}
+.zone{position:fixed;z-index:40;border-radius:16px;background:var(--bg)!important;display:none;align-items:center;justify-content:center;
+  font-size:13px;font-weight:600;color:var(--dim);box-shadow:inset 0 0 0 1.5px var(--line2)}
+.zone.on{color:var(--crown-ink);box-shadow:inset 0 0 0 2px var(--crown-ink)}
+.rz{height:12px;flex:none;display:grid;place-items:center;cursor:ns-resize;touch-action:none}
+.rz::after{content:"";width:38px;height:4px;border-radius:2px;background:var(--line2);opacity:.55;transition:opacity .2s,background-color .2s}
+.rz:hover::after,.rz.on::after{opacity:1;background:var(--mute)}
 [data-shape]{background:var(--bg)}
 
 /* ---------- barra de pílulas ---------- */
@@ -58,9 +75,11 @@ button{cursor:pointer;border:0;background:none}
 /* lendo o histórico: a lista para de pular e aparece este aviso (27/11) */
 .newer{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);height:30px;padding:0 13px;border-radius:15px;background:var(--rise2);color:var(--ink);font-size:12.5px;font-weight:600;display:none;align-items:center;gap:6px;z-index:3;box-shadow:0 0 0 1px var(--line2)}
 .newer b{color:var(--crown-ink);font-weight:700}
-.phd{height:42px;display:flex;align-items:center;padding:0 6px 0 8px;flex:none}
+.phd{height:46px;display:flex;align-items:center;padding:0 6px 0 8px;flex:none}
 .phd .grip{width:30px;height:30px}
-.phd b{flex:1;text-align:center;font-size:14px;font-weight:600}
+.phd b{flex:1;text-align:center;font-size:15px;font-weight:600;align-self:stretch;display:flex;align-items:center;justify-content:center}
+.phd b.mv{cursor:grab;user-select:none}
+.lifted .phd b.mv{cursor:grabbing}
 .phd b small{font-weight:500;color:var(--mute);font-size:12px;margin-left:8px}
 .ib{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--mute);flex:none}
 .ib:hover{color:var(--ink);background:var(--rise)}
@@ -69,7 +88,7 @@ button{cursor:pointer;border:0;background:none}
 .roll span{display:block}
 
 /* ---------- call ---------- */
-#list{height:250px;overflow-y:auto;padding:14px 18px 2px;display:flex;flex-direction:column;
+#list{height:auto;flex:0 1 var(--lh);min-height:150px;overflow-y:auto;padding:14px 18px 2px;display:flex;flex-direction:column;
   -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 44px);mask-image:linear-gradient(to bottom,transparent 0,#000 44px)}
 #list::before{content:"";flex:1 0 0}
 #list > *{flex:none}
@@ -81,14 +100,14 @@ button{cursor:pointer;border:0;background:none}
 .row .meta em{font-style:normal;opacity:0}
 .row:hover .meta em{opacity:1}
 .row .meta em.nt{color:var(--crown-ink)}
-.row .a{font-size:15px;font-weight:500;line-height:1.4;color:var(--ink);text-wrap:pretty}
-.row .b{font-size:13px;line-height:1.45;color:var(--mute);margin-top:2px;text-wrap:pretty}
+.row .a{font-size:16.5px;font-weight:500;line-height:1.4;color:var(--ink);text-wrap:pretty}
+.row .b{font-size:14px;line-height:1.45;color:var(--mute);margin-top:2px;text-wrap:pretty}
 .row.cur{opacity:1;cursor:default;margin-top:18px}
 .row.cur .meta{color:var(--mute)}
 .row.cur .meta em.cpy{display:none}
 .row.cur .meta em.nt{opacity:.8;cursor:pointer}
 .row.cur .a{font-size:var(--fs);font-weight:600;line-height:1.24;letter-spacing:-.01em}
-.row.cur .b{font-size:14px;color:var(--text);margin-top:6px}
+.row.cur .b{font-size:15.5px;color:var(--text);margin-top:6px}
 .row.live .a{color:var(--mute)} .row.live .b{color:var(--dim)}
 .hide-b .row .b{display:none}
 .w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.14em;margin-bottom:-.14em}
@@ -116,7 +135,7 @@ button{cursor:pointer;border:0;background:none}
 .send svg{width:17px;height:17px}
 .dh{display:none;align-items:center;gap:10px;padding:2px 18px 4px;font-size:12px;color:var(--mute)}
 .dh b{font-weight:600;color:var(--text)}
-#dockBody{padding:0 8px 8px;max-height:230px;overflow-y:auto;position:relative}
+#dockBody{padding:0 8px 8px;max-height:340px;overflow-y:auto;position:relative}
 #dockBody:empty{display:none}
 #dockBody::-webkit-scrollbar{width:0}
 .hi{position:absolute;left:8px;right:8px;top:0;height:0;border-radius:10px;background:var(--rise);pointer-events:none;visibility:hidden}
@@ -134,10 +153,27 @@ button{cursor:pointer;border:0;background:none}
 .note{font-size:13.5px;color:var(--mute);padding:6px 12px 8px}
 
 /* ---------- notas ---------- */
-#padT{display:block;width:100%;height:210px;resize:none;background:none;border:0;outline:0;font-size:14.5px;line-height:1.6}
-#padT::placeholder{color:var(--mute)}
-#padT::-webkit-scrollbar{width:0}
-.pf{display:flex;align-items:center;gap:12px;white-space:nowrap;margin-top:6px;font-size:12px;color:var(--dim)}
+/* (30/11) notas tipo Word: texto com formatação + caneta, marca-texto e borracha por cima */
+.ntools{display:flex;align-items:center;flex-wrap:wrap;gap:2px;padding:0 0 8px;margin:0 0 6px;border-bottom:1px solid var(--line)}
+.ntb{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--mute);flex:none;transition:color .2s,background-color .2s}
+.ntb:hover{color:var(--ink);background:var(--rise2)}
+.ntb.on{color:var(--on-crown);background:var(--crown)}
+.ntb svg{width:17px;height:17px}
+.ntb b,.ntb i,.ntb u{font-size:15px;line-height:1;font-family:var(--sans)}
+.nsep{width:1px;height:20px;background:var(--line2);margin:0 6px;flex:none}
+.ncol{width:20px;height:20px;border-radius:50%;flex:none;margin:0 3px;box-shadow:0 0 0 1px var(--line2)}
+.ncol.on{box-shadow:0 0 0 2.5px var(--rise),0 0 0 4px var(--ink)}
+#nbody{height:auto;flex:0 1 var(--nh);min-height:140px;overflow-y:auto;position:relative}
+#nbody::-webkit-scrollbar{width:6px} #nbody::-webkit-scrollbar-thumb{background:var(--line2);border-radius:3px}
+#nwrap{position:relative;min-height:100%}
+#padT{min-height:100%;outline:0;font-size:15.5px;line-height:1.6;color:var(--ink);padding:2px 4px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
+#padT:empty::before{content:attr(data-ph);color:var(--mute);white-space:pre-line;pointer-events:none}
+#padT ul{padding-left:22px} #padT h2{font-size:17px;margin:6px 0 2px}
+#ink{position:absolute;left:0;top:0;pointer-events:none}
+.drawing #ink{pointer-events:auto;cursor:crosshair;touch-action:none}
+.erasing #ink{cursor:cell}
+.dock .pf .roll{flex-basis:100%}
+.pf{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;white-space:nowrap;margin-top:6px;font-size:12px;color:var(--dim)}
 .pf .roll{margin-right:auto}
 .pf button{color:var(--mute);font-weight:600} .pf button:hover{color:var(--ink)}
 
@@ -228,6 +264,7 @@ body.web .apponly{display:none!important}
   </div>
   <button class="pill" id="upd" data-shape style="display:none" title="Baixar e instalar a versão nova"><span id="updT"></span><b id="updA">Atualizar</b></button>
 
+  <div id="stage"><div class="dock" id="dockL"></div><div id="center">
   <section class="panel" id="pCall" data-shape>
     <div class="phd"><div class="grip pywebview-drag-region" title="Arrastar"><svg viewBox="0 0 14 14" fill="currentColor"><circle cx="4" cy="2" r="1.2"/><circle cx="10" cy="2" r="1.2"/><circle cx="4" cy="7" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg></div>
       <b>Call<small><span class="roll"><span id="stt">Conectando</span></span></small></b>
@@ -237,11 +274,12 @@ body.web .apponly{display:none!important}
     <main id="list"></main>
     <button class="newer" id="newer"><b>↓</b><span id="newerT">Novas falas</span></button>
     <canvas id="sig" aria-hidden="true"></canvas>
+    <div class="rz" data-rz="lh" title="Arrastar pra mudar a altura"></div>
   </section>
 
   <section class="panel" id="pAsk" data-shape>
     <div class="phd"><div class="grip pywebview-drag-region"><svg viewBox="0 0 14 14" fill="currentColor"><circle cx="4" cy="2" r="1.2"/><circle cx="10" cy="2" r="1.2"/><circle cx="4" cy="7" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg></div>
-      <b>Responder</b><span class="ib" style="visibility:hidden"></span>
+      <b class="mv" title="Arrasta pra grudar do lado da call">Responder</b><button class="ib dk" title="Grudar do lado da call (ou arrasta pelo título)" aria-label="Grudar do lado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M14 5v14"/></svg></button>
       <button class="ib" data-x="slot" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="box">
       <textarea id="msg" placeholder="Escreve em português pra mandar em inglês, ou pergunta sobre a call…" aria-label="Escrever em português"></textarea>
@@ -257,12 +295,31 @@ body.web .apponly{display:none!important}
 
   <section class="panel" id="pNotes" data-shape>
     <div class="phd"><div class="grip pywebview-drag-region"><svg viewBox="0 0 14 14" fill="currentColor"><circle cx="4" cy="2" r="1.2"/><circle cx="10" cy="2" r="1.2"/><circle cx="4" cy="7" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg></div>
-      <b>Notas</b><span class="ib" style="visibility:hidden"></span>
+      <b class="mv" title="Arrasta pra grudar do lado da call">Notas</b><button class="ib dk" title="Grudar do lado da call (ou arrasta pelo título)" aria-label="Grudar do lado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M14 5v14"/></svg></button>
       <button class="ib" data-x="slot" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="box">
-      <textarea id="padT" spellcheck="false" placeholder="Anota aqui: o que combinaram, nomes, prazos.&#10;Passa o mouse numa fala e clica em “+ anotar” pra mandar ela pra cá."></textarea>
+      <div class="ntools" id="ntools">
+        <button class="ntb on" data-mode="text" title="Escrever (T)" aria-label="Escrever"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg></button>
+        <button class="ntb" data-mode="pen" title="Caneta: desenhar (P)" aria-label="Caneta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14.5 6.5l3 3"/></svg></button>
+        <button class="ntb" data-mode="hl" title="Marca-texto: riscar por cima (M)" aria-label="Marca-texto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l-3 5h6l1.5-2.5"/><path d="M9 15l7.5-11 4 2.7L13 17.5z"/></svg></button>
+        <button class="ntb" data-mode="erase" title="Borracha: apaga o traço que tocar (E)" aria-label="Borracha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 18H7z"/></svg></button>
+        <span class="nsep"></span>
+        <span id="ncols"></span>
+        <span class="nsep"></span>
+        <button class="ntb" data-cmd="bold" title="Negrito (Ctrl+B)" aria-label="Negrito"><b>B</b></button>
+        <button class="ntb" data-cmd="italic" title="Itálico (Ctrl+I)" aria-label="Itálico"><i>I</i></button>
+        <button class="ntb" data-cmd="underline" title="Sublinhado (Ctrl+U)" aria-label="Sublinhado"><u>U</u></button>
+        <button class="ntb" data-cmd="grifar" title="Grifar o texto selecionado com a cor escolhida" aria-label="Grifar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M7 16l3-9h4l3 9"/><path d="M8.5 12h7"/></svg></button>
+        <button class="ntb" data-cmd="cor" title="Pintar o texto selecionado com a cor escolhida" aria-label="Cor do texto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20l6-16 6 16M8.5 14h7"/></svg></button>
+        <button class="ntb" data-cmd="insertUnorderedList" title="Lista" aria-label="Lista"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".6" fill="currentColor"/><circle cx="4.5" cy="12" r=".6" fill="currentColor"/><circle cx="4.5" cy="18" r=".6" fill="currentColor"/></svg></button>
+        <button class="ntb" data-cmd="removeFormat" title="Tirar a formatação do texto selecionado" aria-label="Tirar formatação"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4l-3 16"/><path d="M15 15l5 5M20 15l-5 5"/></svg></button>
+        <span class="nsep"></span>
+        <button class="ntb" data-cmd="undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      </div>
+      <div id="nbody"><div id="nwrap"><div id="padT" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Notas" data-ph="Anota aqui: o que combinaram, nomes, prazos.&#10;Passa o mouse numa fala e clica em “+ anotar” pra mandar ela pra cá.&#10;A caneta desenha por cima."></div><canvas id="ink"></canvas></div></div>
       <div class="pf"><span class="roll"><span id="padS">Salva sozinho</span></span><button id="padAuto" title="A IA anota sozinha os tópicos da call (liga e desliga)">Auto on</button><button id="padNow" title="Anotar agora o que foi falado">Anotar</button><button id="padSum" title="A IA escreve o resumo da call: decisões, tarefas e prazos">Resumo</button><button id="padMd" title="Salvar as notas num arquivo .md">Salvar .md</button><button id="padCopy">Copiar</button><button id="padClear">Limpar</button></div>
     </div>
+    <div class="rz" data-rz="nh" title="Arrastar pra mudar a altura"></div>
   </section>
 
   <section class="panel" id="pSet" data-shape>
@@ -318,6 +375,7 @@ body.web .apponly{display:none!important}
         </div></div>
       <div class="pr"><div class="l"><b>Motor da tradução</b><span id="tradHint">A IA traduz pelo sentido, com gíria</span></div>
         <div class="seg" id="tradSeg"><button data-v="ia">IA (melhor)</button><button data-v="local">Offline</button></div></div>
+      <div class="pr"><div class="l"><b>Transcrição</b><span id="mdlHint">Escolhida pela tua placa de vídeo</span></div></div>
       <div class="pr col"><div class="l"><b>De onde vem o áudio</b></div><div id="devs"></div></div>
       <div class="pr"><div class="l"><b>Apagar o chat e recomeçar</b><span>A call anterior fica salva em transcricoes</span></div><button class="ghost" id="clear">Apagar</button></div>
       <div class="pr col"><div class="l"><b>Atalhos</b><span>Funcionam com o Discord na frente</span></div>
@@ -326,7 +384,9 @@ body.web .apponly{display:none!important}
     </div>
     </div>
   </section>
+  </div><div class="dock" id="dockR"></div></div>
 </div>
+<div class="zone" id="zoneL" data-shape>Soltar aqui</div><div class="zone" id="zoneR" data-shape>Soltar aqui</div>
 
 <script src="/gsap.min.js"></script>
 <script>
@@ -347,7 +407,7 @@ function shape(){
   if (shapeQ) return;
   shapeQ = requestAnimationFrame(() => { shapeQ = 0; const a = api(); if (!a) return;
     const d = devicePixelRatio || 1, rects = [];
-    document.querySelectorAll("[data-shape]").forEach(el => { if (!el.offsetParent) return;
+    document.querySelectorAll("[data-shape]").forEach(el => { if (!el.getClientRects().length) return;   // (painel solto é fixed: offsetParent não serve)
       const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return;
       const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.height / 2, r.width / 2);
       rects.push([r.left * d, r.top * d, r.width * d, r.height * d, rad * d]); });
@@ -381,6 +441,7 @@ function applyColors(){
   else if (lum(a) < .12) ink = "#f5f5f4";
   st.setProperty("--crown-ink", ink);
   C.accent = rgb(light ? ink : a); C.line = css("--line2");
+  try { renderCols(); } catch (e) {}   // cores da caneta seguem o tema
   document.querySelectorAll("#sws .sw[data-c]").forEach(s => s.classList.toggle("on", s.dataset.c.toLowerCase() === a.toLowerCase()));
   const pk = document.querySelector("#sws .pick");
   if (pk){ pk.classList.toggle("on", !ACCENTS.some(x => x[0].toLowerCase() === a.toLowerCase())); pk.querySelector("input").value = a; }
@@ -413,9 +474,10 @@ function texts(it){
   return pref.main === "en" ? [it.en, it.pt] : [it.pt, it.en];
 }
 
-/* ---------- painéis: "Ouvir" liga e desliga a call; Responder / Notas / Ajustes dividem o espaço de baixo ---------- */
-const SLOT = { ask: ["pAsk", "tAsk"], notes: ["pNotes", "tNotes"], set: ["pSet", "tSet"] };
-let slot = null, pOpen = false;
+/* ---------- painéis (30/11): Ouvir, Responder, Notas e Ajustes abrem juntos; cada um liga e desliga sozinho ---------- */
+const PANELS = { ask: ["pAsk", "tAsk"], notes: ["pNotes", "tNotes"], set: ["pSet", "tSet"] };
+const OPEN = { ask: false, notes: false, set: false };
+let pOpen = false;
 function tab(btn, on){ btn.classList.toggle("on", on);
   gsap.to(btn.querySelector(".d"), { scale: on ? 1 : 0, duration: reduce ? 0 : .5, ease: on ? "back.out(3)" : "power2.in", overwrite: true }); }
 function reveal(p){ p.style.display = "flex"; shape();
@@ -424,25 +486,104 @@ function conceal(p, done){ if (p.style.display !== "flex"){ done && done(); retu
   const end = () => { p.style.display = "none"; gsap.set(p.children, { clearProps: "opacity,visibility,transform" }); shape(); done && done(); };
   if (reduce) return end();
   gsap.to(p.children, { autoAlpha: 0, y: -6, duration: .16, ease: "power2.in", overwrite: true, onComplete: end }); }
-function openSlot(name){
-  if (name === slot) return;
-  const old = slot; slot = name; pOpen = name === "set";
-  Object.keys(SLOT).forEach(k => tab($(SLOT[k][1]), k === name));
-  const show = () => { if (!name || slot !== name) return; reveal($(SLOT[name][0]));
-    if (name === "set"){ loadDevices(); Object.keys(segVal).forEach(k => segSet(k, segVal[k], false));
-      if (!reduce) gsap.from("#pSet .pr", { autoAlpha: 0, x: 18, stagger: .03, duration: .6, clearProps: "opacity,visibility,transform" }); }
-    if (name === "ask") setTimeout(() => $("msg").focus({ preventScroll: true }), 60);
-    if (name === "notes") setTimeout(() => $("padT").focus({ preventScroll: true }), 60); };
-  if (old) conceal($(SLOT[old][0]), show); else show();
+function setPanel(name, v){
+  if (OPEN[name] === v) return;
+  OPEN[name] = v; pOpen = OPEN.set; tab($(PANELS[name][1]), v);
+  pref.open = Object.keys(OPEN).filter(k => OPEN[k] && k !== "set"); savePrefs();
+  const p = $(PANELS[name][0]);
+  if (!v){ conceal(p); return; }
+  reveal(p);
+  if (name === "set"){ loadDevices(); Object.keys(segVal).forEach(k => segSet(k, segVal[k], false));
+    if (!reduce) gsap.from("#pSet .pr", { autoAlpha: 0, x: 18, stagger: .03, duration: .6, clearProps: "opacity,visibility,transform" }); }
+  if (name === "ask") setTimeout(() => $("msg").focus({ preventScroll: true }), 60);
+  if (name === "notes"){ sizeInk(); setTimeout(() => { if (nmode === "text") $("padT").focus({ preventScroll: true }); }, 60); }
 }
+/* nomes antigos: openSlot("ask") abre; openSlot(null) (Esc) fecha os Ajustes */
+function openSlot(name){ if (name) setPanel(name, true); else if (OPEN.set) setPanel("set", false); }
 function setCall(v){ pref.call = v; savePrefs(); tab($("tCall"), v);
   if (v){ reveal($("pCall")); sizeSig(); list.scrollTop = list.scrollHeight; } else conceal($("pCall")); }
 $("tCall").onclick = () => setCall(!pref.call);
-$("tAsk").onclick = () => openSlot(slot === "ask" ? null : "ask");
-$("tNotes").onclick = () => openSlot(slot === "notes" ? null : "notes");
-$("tSet").onclick = () => openSlot(slot === "set" ? null : "set");
-document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.dataset.x === "call" ? setCall(false) : openSlot(null));
+$("tAsk").onclick = () => setPanel("ask", !OPEN.ask);
+$("tNotes").onclick = () => setPanel("notes", !OPEN.notes);
+$("tSet").onclick = () => setPanel("set", !OPEN.set);
+document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { if (b.dataset.x === "call") return setCall(false);
+  const k = Object.keys(PANELS).find(k => PANELS[k][0] === b.closest(".panel").id); setPanel(k, false); });
 $("quit").onclick = () => { const a = api(); if (a) a.close(); else toast("No programa, isso fecha o tradutor"); };
+
+/* ---------- grudar do lado (30/11, ideia do Luan): arrasta Notas ou Responder pelo título pro lado da call.
+   Ao soltar da posição e ao grudar, o painel balança de leve, como geleia. Duplo clique no título volta. ---------- */
+pref.place = Object.assign({ pAsk: "stack", pNotes: "stack" }, pref.place || {});
+const HOME = { stack: "center", left: "dockL", right: "dockR" };
+function jelly(p, lift){ if (reduce) return;
+  gsap.fromTo(p, lift ? { scaleX: .975, scaleY: 1.03 } : { scaleX: 1.03, scaleY: .975 },
+    { scaleX: 1, scaleY: 1, duration: .9, ease: "elastic.out(1,.3)", transformOrigin: "50% 0%", onUpdate: shape }); }
+function placeIn(p, where){ pref.place[p.id] = where; $(HOME[where] || "center").appendChild(p);
+  p.querySelector(".dk").title = where === "stack" ? "Grudar do lado da call (ou arrasta pelo título)" : "Voltar pra baixo da call"; }
+function sideRoom(){ const c = $("pCall").getBoundingClientRect();
+  return { l: c.left - 24 >= 300, r: innerWidth - c.right - 24 >= 300 }; }
+function flyFrom(p, f){   // anima do lugar antigo (f) pro novo (FLIP) e balança ao grudar
+  const l = p.getBoundingClientRect(); shape();
+  if (reduce) return;
+  gsap.fromTo(p, { x: f.left - l.left, y: f.top - l.top }, { x: 0, y: 0, duration: .55, ease: "expo.out", onUpdate: shape,
+    onComplete: () => { gsap.set(p, { x: 0, y: 0 }); jelly(p, false); } });
+}
+function moveTo(p, where){ const f = p.getBoundingClientRect(); placeIn(p, where); savePrefs(); flyFrom(p, f); }
+document.querySelectorAll("#pAsk,#pNotes").forEach(p => {
+  placeIn(p, pref.place[p.id] || "stack");
+  p.querySelector(".dk").onclick = () => { const r = sideRoom();
+    if (pref.place[p.id] !== "stack") return moveTo(p, "stack");
+    if (!r.r && !r.l) return toast("A tela é estreita pra grudar do lado");
+    moveTo(p, r.r ? "right" : "left"); };
+  const h = p.querySelector(".mv");
+  h.ondblclick = () => { if (pref.place[p.id] !== "stack") moveTo(p, "stack"); };
+  h.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    const sx0 = e.clientX, sy0 = e.clientY, r0 = p.getBoundingClientRect(), zones = sideRoom();
+    let lifted = false, zone = null, lastZone = null, qx, qy;
+    const showZones = () => { const c = $("pCall").getBoundingClientRect(), w = Math.min(460, r0.width), hh = Math.max(c.height, 200);
+      [["zoneL", zones.l, c.left - 12 - w], ["zoneR", zones.r, c.right + 12]].forEach(([id, ok, x]) => {
+        const z = $(id); z.style.display = ok ? "flex" : "none";
+        Object.assign(z.style, { left: x + "px", top: c.top + "px", width: w + "px", height: hh + "px" }); });
+      if (!reduce) gsap.fromTo(".zone", { autoAlpha: 0 }, { autoAlpha: 1, duration: .25 }); };
+    const move = ev => {
+      const dx = ev.clientX - sx0, dy = ev.clientY - sy0;
+      if (!lifted){ if (Math.hypot(dx, dy) < 5) return;
+        lifted = true; showZones();
+        p.classList.add("lifted"); Object.assign(p.style, { left: r0.left + "px", top: r0.top + "px", width: r0.width + "px" });
+        qx = gsap.quickSetter(p, "x", "px"); qy = gsap.quickSetter(p, "y", "px"); jelly(p, true); }
+      qx(dx); qy(dy);
+      const cr = $("pCall").getBoundingClientRect();
+      zone = zones.l && ev.clientX < cr.left ? "left" : zones.r && ev.clientX > cr.right ? "right" : null;
+      if (zone !== lastZone){ lastZone = zone;   // sobre a doca, o painel já fica na largura dela
+        gsap.to(p, { width: zone ? Math.min(460, $("zoneR").offsetWidth || 460) : r0.width, duration: .35, ease: "power3.out", onUpdate: shape }); }
+      $("zoneL").classList.toggle("on", zone === "left"); $("zoneR").classList.toggle("on", zone === "right");
+      shape();
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      if (!lifted) return;
+      const f = p.getBoundingClientRect();
+      gsap.killTweensOf(p);
+      p.classList.remove("lifted"); Object.assign(p.style, { left: "", top: "", width: "" }); gsap.set(p, { x: 0, y: 0, scaleX: 1, scaleY: 1 });
+      document.querySelectorAll(".zone").forEach(z => { z.style.display = "none"; z.classList.remove("on"); });
+      placeIn(p, zone || "stack"); savePrefs(); flyFrom(p, f);
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  });
+});
+
+/* ---------- altura dos painéis: puxa a alcinha embaixo da call e das notas ---------- */
+pref.lh = pref.lh || 380; pref.nh = pref.nh || 340;
+function applySizes(){ const st = document.documentElement.style; st.setProperty("--lh", pref.lh + "px"); st.setProperty("--nh", pref.nh + "px"); }
+applySizes();
+document.querySelectorAll(".rz").forEach(z => z.addEventListener("pointerdown", e => {
+  e.preventDefault(); z.setPointerCapture(e.pointerId); z.classList.add("on");
+  const k = z.dataset.rz, y0 = e.clientY, v0 = pref[k];
+  const mv = ev => { pref[k] = Math.round(Math.max(160, Math.min(innerHeight - 160, v0 + ev.clientY - y0))); applySizes(); shape();
+    if (k === "lh") list.scrollTop = list.scrollHeight; else sizeInk(); };
+  const end = () => { z.classList.remove("on"); z.removeEventListener("pointermove", mv); z.removeEventListener("pointerup", end); savePrefs(); };
+  z.addEventListener("pointermove", mv); z.addEventListener("pointerup", end); z.addEventListener("pointercancel", end);
+}));
 
 /* ---------- linha de sinal (canvas): o som da call, desenhado em código ---------- */
 const sig = $("sig"), sx = sig.getContext("2d");
@@ -518,6 +659,7 @@ function stick(){
   return false;
 }
 function hideNewer(){ unseen = 0; const n = $("newer"); if (n.style.display === "flex") gsap.to(n, { autoAlpha: 0, duration: .2, onComplete: () => { n.style.display = "none"; } }); }
+new ResizeObserver(() => { if (follow) list.scrollTop = list.scrollHeight; }).observe(list);   // encolheu ou cresceu: segue na última fala
 list.addEventListener("scroll", () => { follow = list.scrollHeight - list.scrollTop - list.clientHeight < 40; if (follow) hideNewer(); }, { passive: true });
 $("newer").onclick = () => { follow = true; list.scrollTop = list.scrollHeight; pulse(); hideNewer(); };
 $("copyAll").onclick = () => { if (!items.length) return toast("A call ainda está vazia");
@@ -604,7 +746,7 @@ list.addEventListener("wheel", e => { if (!e.ctrlKey) return; e.preventDefault()
 /* ---------- respostas (dentro do painel Responder) ---------- */
 function dock(title, hint){ openSlot("ask"); $("dh").style.display = "flex"; $("dockT").textContent = title; $("dockH").textContent = hint || ""; return $("dockBody"); }
 function closeDock(){ $("dh").style.display = "none"; $("dockBody").innerHTML = ""; }
-const dockHas = () => slot === "ask" && !!$("dockBody").querySelector(".sg");
+const dockHas = () => OPEN.ask && !!$("dockBody").querySelector(".sg");
 let busy = false;
 function setBusy(v){ busy = v; $("suggest").classList.toggle("busy", v); rollText($("sugL"), v ? "Pensando" : "Sugerir resposta");
   gsap.to(S, { think: v ? 1 : 0, duration: .5, overwrite: "auto" }); }   // enquanto pensa, um pulso varre a linha de sinal
@@ -680,6 +822,7 @@ function connect(){
       case "drop": unLive(); break;
       case "merge": unLive(); mergeRow(m); break;
       case "pt_fix": fixPt(m); break;
+      case "model": setModel(m); break;
       case "final": items.push(m); setCurrent(m, true); if (!m.mine){ topicN++; topicAt = Date.now(); } break;
       case "level": S.level = paused ? 0 : m.v; break;
       case "paused": setPaused(m.v); break;
@@ -826,18 +969,99 @@ async function loadDevices(){
     });
 }
 
-/* ---------- bloco de notas ---------- */
+/* ---------- bloco de notas (30/11): texto com formatação (B, I, U, cor, grifo, lista) + caneta, marca-texto e borracha ---------- */
+const pad = $("padT"), ink = $("ink"), ix = ink.getContext("2d"), nbody = $("nbody"), nwrap = $("nwrap");
+let nmode = "text", ncolor = null, strokes = [], drawing = null;
+const NCOLS = () => [css("--crown"), "#ff5f57", "#5fd08c", "#6cb6ff", css("--ink")];
+const padText = () => pad.innerText.replace(/\n{3,}/g, "\n\n").trim();
+function renderCols(){ const box = $("ncols"); box.innerHTML = "";
+  NCOLS().forEach((c, i) => { const b = document.createElement("button"); b.className = "ncol" + ((ncolor || NCOLS()[0]) === c ? " on" : "");
+    b.style.background = c; b.title = ["Cor de destaque", "Vermelho", "Verde", "Azul", "Branco"][i]; b.setAttribute("aria-label", b.title);
+    b.dataset.c = c; box.appendChild(b); }); }
+const curColor = () => ncolor || NCOLS()[0];
+/* modo: escrever (o desenho fica só por cima) ou caneta / marca-texto / borracha (o texto fica parado) */
+function setMode(m){ nmode = m;
+  document.querySelectorAll("#ntools [data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  $("pNotes").classList.toggle("drawing", m !== "text"); $("pNotes").classList.toggle("erasing", m === "erase");
+  pad.contentEditable = m === "text" ? "true" : "false";
+  if (m === "text") pad.focus({ preventScroll: true }); }
+const toolbar = $("ntools");
+toolbar.addEventListener("mousedown", e => { if (e.target.closest("button")) e.preventDefault(); });   // não perde a seleção do texto
+function hasSel(){ const s = getSelection(); return s.rangeCount && !s.isCollapsed && pad.contains(s.anchorNode); }
+function rgba(h, a){ const [r, g, b] = rgb(h.length === 7 ? h : "#ffd200"); return `rgba(${r},${g},${b},${a})`; }
+toolbar.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.mode){ setMode(b.dataset.mode); return; }
+  if (b.dataset.c){ ncolor = b.dataset.c; renderCols();
+    if (nmode === "text" && hasSel()){ document.execCommand("styleWithCSS", false, true); document.execCommand("foreColor", false, ncolor); padSave(); }
+    return; }
+  const c = b.dataset.cmd; if (!c) return;
+  if (c === "undo"){ if (nmode !== "text" && strokes.length){ strokes.pop(); drawInk(); padSave(); } else { document.execCommand("undo"); padSave(); } return; }
+  if (nmode !== "text") setMode("text");
+  if ((c === "grifar" || c === "cor") && !hasSel()) return toast("Seleciona um pedaço do texto primeiro");
+  document.execCommand("styleWithCSS", false, true);
+  if (c === "grifar") document.execCommand("hiliteColor", false, rgba(curColor(), .38));
+  else if (c === "cor") document.execCommand("foreColor", false, curColor());
+  else document.execCommand(c);
+  padSave();
+});
+/* tela do desenho: cobre o texto todo e cresce junto quando a nota fica comprida */
+function sizeInk(){
+  const maxY = strokes.reduce((m, s) => Math.max(m, ...s.p.map(q => q[1])), 0);
+  nwrap.style.minHeight = Math.max(nbody.clientHeight, maxY + 80) + "px";
+  const w = nwrap.clientWidth, h = nwrap.scrollHeight, d = Math.min(2, devicePixelRatio || 1);
+  if (!w || !h) return;
+  if (ink.width !== Math.round(w * d) || ink.height !== Math.round(h * d)){
+    ink.width = Math.round(w * d); ink.height = Math.round(h * d); ink.style.width = w + "px"; ink.style.height = h + "px"; }
+  ix.setTransform(d, 0, 0, d, 0, 0); drawInk(); }
+new ResizeObserver(() => sizeInk()).observe(nbody);
+new ResizeObserver(() => sizeInk()).observe(pad);
+function drawStroke(s){
+  const p = s.p; if (!p.length) return;
+  ix.globalAlpha = s.t === "hl" ? .35 : 1; ix.strokeStyle = s.c; ix.lineWidth = s.t === "hl" ? 16 : 2.6;
+  ix.lineCap = s.t === "hl" ? "butt" : "round"; ix.lineJoin = "round";
+  ix.beginPath(); ix.moveTo(p[0][0], p[0][1]);
+  if (p.length < 3) ix.lineTo(p[p.length - 1][0] + .01, p[p.length - 1][1]);
+  for (let i = 1; i < p.length - 1; i++){ const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; ix.quadraticCurveTo(p[i][0], p[i][1], mx, my); }   // traço liso
+  ix.stroke(); ix.globalAlpha = 1; }
+function drawInk(){ ix.clearRect(0, 0, ink.width, ink.height); strokes.forEach(drawStroke); if (drawing) drawStroke(drawing); }
+const at = e => { const r = nwrap.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10]; };
+function eraseAt(q){ const n = strokes.length;
+  strokes = strokes.filter(s => !s.p.some(([x, y]) => (x - q[0]) ** 2 + (y - q[1]) ** 2 < (s.t === "hl" ? 160 : 90)));
+  if (strokes.length !== n){ drawInk(); padSave(); } }
+ink.addEventListener("pointerdown", e => {
+  if (nmode === "text" || e.button !== 0) return;
+  e.preventDefault(); ink.setPointerCapture(e.pointerId);
+  if (nmode === "erase"){ eraseAt(at(e)); return; }
+  drawing = { t: nmode === "hl" ? "hl" : "pen", c: curColor(), p: [at(e)] }; drawInk(); });
+ink.addEventListener("pointermove", e => {
+  if (nmode === "erase" && e.buttons & 1){ eraseAt(at(e)); return; }
+  if (!drawing) return;
+  const q = at(e), l = drawing.p[drawing.p.length - 1];
+  if ((q[0] - l[0]) ** 2 + (q[1] - l[1]) ** 2 < 4) return;
+  drawing.p.push(q); drawInk();
+  if (q[1] > nwrap.clientHeight - 30) sizeInk(); });
+const endDraw = () => { if (!drawing) return; if (drawing.p.length) strokes.push(drawing); drawing = null; sizeInk(); padSave(); };
+ink.addEventListener("pointerup", endDraw); ink.addEventListener("pointercancel", endDraw);
+/* colar vira texto puro (formatação de fora bagunça a nota) */
+pad.addEventListener("paste", e => { e.preventDefault(); document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain")); });
+pad.addEventListener("keydown", e => { if (e.key === "Escape") pad.blur(); });
 let padT_;
 function padSave(){ rollText($("padS"), "Salvando"); clearTimeout(padT_);
-  padT_ = setTimeout(() => fetch("/pad", { method: "POST", body: JSON.stringify({ text: $("padT").value }) })
+  if (!pad.innerText.trim() && !pad.querySelector("img")) pad.innerHTML = "";
+  padT_ = setTimeout(() => fetch("/pad", { method: "POST", body: JSON.stringify({ text: padText(), html: pad.innerHTML, strokes }) })
     .then(() => rollText($("padS"), "Salvo"), () => rollText($("padS"), "Não salvou")), 500); }
+/* acrescenta linhas no fim da nota (anotar fala, tópicos, resumo) */
+function padAppend(lines, gap){
+  const html = lines.map(l => l.startsWith("## ") ? `<h2>${esc(l.slice(3))}</h2>` : `<div>${esc(l) || "<br>"}</div>`).join("");
+  pad.insertAdjacentHTML("beforeend", (gap && pad.innerText.trim() ? "<div><br></div>" : "") + html);
+  padSave(); sizeInk(); requestAnimationFrame(() => { nbody.scrollTop = nbody.scrollHeight; }); }
 function addNote(it){
-  const t = $("padT"), c = t.value.replace(/\s+$/, "");
-  t.value = (c ? c + "\n\n" : "") + `[${(it.t || "").slice(0, 5)}] ${it.en}\n${it.pt}\n`;
-  padSave(); openSlot("notes"); setTimeout(() => { t.scrollTop = t.scrollHeight; }, 80); toast("Anotado");
+  padAppend([`[${(it.t || "").slice(0, 5)}] ${it.en}`, it.pt], true);
+  setPanel("notes", true); toast("Anotado");
 }
-$("padT").oninput = padSave;
-$("padCopy").onclick = () => copy($("padT").value);
+pad.oninput = padSave;
+$("padCopy").onclick = () => copy(padText());
 /* resumo da call pela IA (decisões, tarefas, prazos) entra no fim do bloco */
 $("padSum").onclick = async () => {
   if (!items.length) return toast("A call ainda está vazia");
@@ -845,19 +1069,25 @@ $("padSum").onclick = async () => {
   const r = await fetch("/summary", { method: "POST", body: "{}" }).then(r => r.json()).catch(() => null);
   if (!r || r.error){ rollText($("padS"), "Salva sozinho"); return toast((r && r.error) || "Não deu pra resumir agora"); }
   if (!r.items.length){ rollText($("padS"), "Salva sozinho"); return toast("Nada importante pra resumir ainda"); }
-  const t = $("padT"), h = new Date().toTimeString().slice(0, 5);
-  t.value = (t.value.trim() ? t.value.trimEnd() + "\n\n" : "") + `## Resumo da call (${h})\n` + r.items.map(x => "• " + x).join("\n") + "\n";
-  t.scrollTop = t.scrollHeight; padSave(); pulse(); toast("Resumo pronto");
+  const h = new Date().toTimeString().slice(0, 5);
+  padAppend([`## Resumo da call (${h})`, ...r.items.map(x => "• " + x)], true); pulse(); toast("Resumo pronto");
 };
 $("padMd").onclick = async () => {
-  if (!$("padT").value.trim()) return toast("O bloco está vazio");
-  const r = await fetch("/export", { method: "POST", body: JSON.stringify({ text: $("padT").value }) }).then(r => r.json()).catch(() => null);
+  if (!padText()) return toast("O bloco está vazio");
+  const r = await fetch("/export", { method: "POST", body: JSON.stringify({ text: padText() }) }).then(r => r.json()).catch(() => null);
   toast(r && r.ok ? "Salvo em Notas" : "Não deu pra salvar");
 };
 let padArm = 0;
-$("padClear").onclick = () => { if (Date.now() - padArm < 2500){ padArm = 0; $("padT").value = ""; padSave(); return; }
-  padArm = Date.now(); toast("Clica de novo pra limpar as notas"); };
-fetch("/pad").then(r => r.json()).then(r => { $("padT").value = r.text || ""; }).catch(() => {});
+$("padClear").onclick = () => { if (Date.now() - padArm < 2500){ padArm = 0; pad.innerHTML = ""; strokes = []; sizeInk(); padSave(); return; }
+  padArm = Date.now(); toast("Clica de novo pra limpar as notas e o desenho"); };
+fetch("/pad").then(r => r.json()).then(r => {
+  if (r.html) pad.innerHTML = r.html;
+  else if (r.text) pad.innerHTML = r.text.split("\n").map(l => `<div>${esc(l) || "<br>"}</div>`).join("");
+  strokes = Array.isArray(r.strokes) ? r.strokes : []; sizeInk(); }).catch(() => {});
+renderCols();
+document.addEventListener("keydown", e => {   // T P M E trocam a ferramenta com as notas abertas (fora do texto)
+  if (!OPEN.notes || /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable || e.ctrlKey || e.altKey) return;
+  const m = { t: "text", p: "pen", m: "hl", e: "erase" }[e.key.toLowerCase()]; if (m) setMode(m); });
 /* anotar sozinho (LAST 22/11): de tempos em tempos a IA escolhida em Ajustes lê as falas novas e escreve os tópicos no bloco.
    Dispara com 6 falas novas, ou com 3 depois de 40 s de silêncio. Só o que é concreto: decisão, tarefa, prazo, nome. */
 let topicN = 0, topicAt = 0, topicLast = 0, topicBusy = false;
@@ -871,9 +1101,8 @@ async function takeTopics(manual){
   if (r.off){ if (manual) toast("Liga uma IA em Ajustes pra ele anotar"); return; }
   if (r.last) topicLast = r.last;
   if (!r.items || !r.items.length){ if (manual) rollText($("padS"), "Nada novo pra anotar"); return; }
-  const t = $("padT"), c = t.value.replace(/\s+$/, ""), hh = new Date().toTimeString().slice(0, 5);
-  t.value = (c ? c + "\n" : "") + r.items.map(i => `• [${hh}] ${i}`).join("\n") + "\n";
-  t.scrollTop = t.scrollHeight; padSave(); pulse();
+  const hh = new Date().toTimeString().slice(0, 5);
+  padAppend(r.items.map(i => `• [${hh}] ${i}`), false); pulse();
   if (!reduce) gsap.fromTo("#tNotes svg", { scale: 1.5, color: css("--crown") }, { scale: 1, color: "", duration: .9, ease: "elastic.out(1,.4)", clearProps: "color,transform" });
   if (manual) toast(r.items.length === 1 ? "1 tópico anotado" : r.items.length + " tópicos anotados");
 }
@@ -913,9 +1142,10 @@ function toast(t){ const x = $("toast"); x.textContent = t; gsap.killTweensOf(x)
   gsap.timeline().fromTo(x, { autoAlpha: 0 }, { autoAlpha: 1, duration: .2, ease: "none" }).to(x, { autoAlpha: 0, duration: .3, ease: "none" }, "+=1.4"); }
 function copy(t, quiet){ navigator.clipboard.writeText(t).then(() => quiet || toast("Copiado"), () => toast("Não deu pra copiar")); }
 document.addEventListener("keydown", e => {
-  if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || e.ctrlKey || e.altKey) return;
+  if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable || e.ctrlKey || e.altKey) return;
+  if (OPEN.notes && /^[tpme]$/i.test(e.key)) return;   // com as notas abertas, T P M E trocam a ferramenta
   if (e.key === "r" || e.key === "R") askSuggest();
-  if (e.key === "n" || e.key === "N"){ e.preventDefault(); openSlot(slot === "notes" ? null : "notes"); }
+  if (e.key === "n" || e.key === "N"){ e.preventDefault(); setPanel("notes", !OPEN.notes); }
   if (e.key === "Escape") openSlot(null);
   if (e.key === "/"){ e.preventDefault(); openSlot("ask"); }
   if (dockHas() && (e.key === "ArrowDown" || e.key === "ArrowUp")){ e.preventDefault(); selectSg(sel + (e.key === "ArrowDown" ? 1 : -1), true); }
@@ -940,7 +1170,9 @@ function setupApp(){
 }
 if (!api()) document.body.classList.add("web");
 applyPrefs(); setPg("geral", false); applyGlass(); setCall(pref.call !== false);
-fetch("/config").then(r => r.json()).then(c => { setIa(c); setOnlyEn(c.only_en !== false); setCtx(c.ctx); setSpeed(c.speed); $("notes").value = c.notas || ""; }).catch(() => {});
+(Array.isArray(pref.open) ? pref.open : []).forEach(k => PANELS[k] && setPanel(k, true));   // reabre o que estava aberto
+function setModel(m){ if (m && m.nome) $("mdlHint").textContent = m.nome + (m.placa ? " · " + m.placa : ""); }
+fetch("/config").then(r => r.json()).then(c => { setModel({ nome: c.modelo, placa: c.placa }); setIa(c); setOnlyEn(c.only_en !== false); setCtx(c.ctx); setSpeed(c.speed); $("notes").value = c.notas || ""; }).catch(() => {});
 window.addEventListener("pywebviewready", setupApp); setupApp();
 document.fonts && document.fonts.ready.then(shape);
 connect();

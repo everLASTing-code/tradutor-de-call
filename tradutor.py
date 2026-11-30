@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -209,6 +210,7 @@ def informal(en):
 # Qual IA sugere respostas: "off" (desligado), "gemini" ou "ollama". Fica em config.json.
 CONF_PATH = os.path.join(DATA, "config.json")
 PAD_PATH = os.path.join(DATA, "bloco_de_notas.txt")
+PAD_RICH = os.path.join(DATA, "bloco_de_notas.json")   # notas com formatacao e desenho (30/11)
 
 
 def load_conf():
@@ -773,7 +775,9 @@ def main_loop(in_q, model, en2pt):
         # Testado: recente antes dos termos = "...animation. Okay, any questions?"
         rec = recent_text() if sp["hist"] else ""
         prompt = (rec + "... " if rec else "") + (PROMPT if state.get("ctx", "crown") == "crown" else "")
-        segs, info = model.transcribe(
+        # placa forte (30/11): a frase final passa no modelo grande completo; a previa segue no turbo, que e rapido
+        m = (MODELS.get("final") or model) if final else model
+        segs, info = m.transcribe(
             audio, language=lang, beam_size=sp["beam"] if final else 1,
             condition_on_previous_text=False, initial_prompt=prompt.strip() or None,
             vad_filter=final, no_speech_threshold=0.6, without_timestamps=True,
@@ -1005,18 +1009,27 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/config":
             c = load_conf()
             self._json({**ia_status(c), "notas": c.get("notas", ""), "only_en": state.get("only_en", True),
-                        "ctx": state.get("ctx", "crown"), "speed": state.get("speed", "equil")})
+                        "ctx": state.get("ctx", "crown"), "speed": state.get("speed", "equil"),
+                        "modelo": MODELS.get("nome", ""), "placa": MODELS.get("placa", "")})
         elif self.path == "/update":   # tem versao nova no GitHub?
             self._json(check_update())
         elif self.path == "/perfil":   # nome, contexto fixo e termos (cada pessoa edita o seu em Ajustes)
             self._json({"nome": load_conf().get("nome", ""), "termos": PROMPT,
                         "contexto": read_user_file("contexto.md", "contexto_crown.md", "contexto_padrao.md")})
         elif self.path == "/pad":   # bloco de notas embutido (fica em bloco_de_notas.txt)
+            # (30/11) notas com formatacao e desenho: o .json guarda html + tracos; o .txt segue com o texto puro
+            out = {"text": ""}
             try:
                 with open(PAD_PATH, encoding="utf8") as f:
-                    self._json({"text": f.read()})
+                    out["text"] = f.read()
             except Exception:
-                self._json({"text": ""})
+                pass
+            try:
+                with open(PAD_RICH, encoding="utf8") as f:
+                    out.update(json.load(f))
+            except Exception:
+                pass
+            self._json(out)
         elif self.path == "/devices":
             try:
                 import soundcard as sc
@@ -1102,6 +1115,10 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/pad":
             with open(PAD_PATH, "w", encoding="utf8") as f:
                 f.write(str(body.get("text") or "")[:200000])
+            if "html" in body or "strokes" in body:
+                with open(PAD_RICH, "w", encoding="utf8") as f:
+                    json.dump({"html": str(body.get("html") or "")[:600000],
+                               "strokes": body.get("strokes") if isinstance(body.get("strokes"), list) else []}, f)
             self._json({"ok": True})
         elif self.path == "/ctx":  # tipo de call: "crown" (= trabalho, usa contexto e termos) ou "comum"
             conf = load_conf()
@@ -1242,6 +1259,54 @@ def do_update():
     return {"ok": True}
 
 
+MODELS = {"final": None, "nome": "", "placa": ""}
+
+
+def gpu_info():
+    """Nome, memoria (MB) e geracao (compute capability) da placa NVIDIA, pelo nvidia-smi. None se nao tiver."""
+    try:
+        flags = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW: nao pisca janela preta
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,compute_cap", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=6, creationflags=flags).stdout.strip().splitlines()
+        best = None
+        for ln in out:
+            n, mem, cc = [x.strip() for x in ln.split(",")]
+            g = {"nome": n, "mem": int(float(mem)), "cc": float(cc)}
+            if not best or g["mem"] > best["mem"]:
+                best = g
+        return best
+    except Exception:
+        return None
+
+
+def gpu_tier(g):
+    """LAST 30/11: a 1060 e so a placa dele; o pessoal tem placa mais forte e merece modelo melhor.
+       forte  = RTX 20xx pra cima com 8 GB+: turbo em float16 nas previas + large-v3 completo na frase final
+       media  = placa com Tensor Core (7.0+) e 4 GB+: turbo em float16 (mais fiel que int8)
+       basica = GTX 10xx e parecidas (sem float16 rapido): turbo em int8, como era"""
+    if not g:
+        return "basica"
+    if g["cc"] >= 7.5 and g["mem"] >= 7500:
+        return "forte"
+    if g["cc"] >= 7.0 and g["mem"] >= 3800:
+        return "media"
+    return "basica"
+
+
+def load_final_model(WhisperModel):
+    """Baixa (1a vez, ~3 GB) e carrega o large-v3 em segundo plano; ate ficar pronto, a frase final usa o turbo."""
+    try:
+        log("placa forte: carregando o large-v3 pra frase final (a 1a vez baixa ~3 GB)...")
+        fm = WhisperModel(os.environ.get("TRADUTOR_MODELO_FINAL", "large-v3"), device="cuda", compute_type="float16")
+        fm.transcribe(np.zeros(SR, dtype=np.float32), language="en")
+        MODELS["final"] = fm
+        MODELS["nome"] = "large-v3 (frase final) + turbo (prévia)"
+        log("large-v3 pronto: frase final no modelo completo")
+        broadcast({"type": "model", "nome": MODELS["nome"], "placa": MODELS["placa"]})
+    except Exception as e:
+        log("large-v3 nao carregou, fica o turbo:", repr(e)[:150])
+
+
 def start(block=True):
     """Carrega modelos, liga captura e servidor. block=False devolve o servidor rodando numa thread."""
     global en2pt, pt2en
@@ -1253,15 +1318,23 @@ def start(block=True):
     try:  # placa de video + modelo grande
         if os.environ.get("TRADUTOR_SEM_GPU") == "1":   # PC sem placa NVIDIA: nem tenta (nao baixa o modelo grande a toa)
             raise RuntimeError("sem placa NVIDIA")
-        model = WhisperModel(CFG["whisper"], device="cuda", compute_type="int8")
+        g = gpu_info()
+        tier = os.environ.get("TRADUTOR_PLACA") or gpu_tier(g)
+        MODELS["placa"] = (g or {}).get("nome", "")
+        ct = "int8" if tier == "basica" else "float16"
+        model = WhisperModel(CFG["whisper"], device="cuda", compute_type=ct)
         model.transcribe(np.zeros(SR, dtype=np.float32), language="en")
-        log("whisper:", CFG["whisper"], "na placa de video")
+        MODELS["nome"] = f"{CFG['whisper']} ({ct})"
+        log("whisper:", CFG["whisper"], ct, "na placa", g, "nivel", tier)
+        if tier == "forte" and os.environ.get("TRADUTOR_SO_TURBO") != "1":
+            threading.Thread(target=load_final_model, args=(WhisperModel,), daemon=True).start()
     except Exception as e:  # sem GPU: modelo pequeno no processador
         log("GPU falhou, usando CPU:", repr(e)[:150])
         CFG["partial_every"] = 1.2
         # "small" (e nao "small.en"): entende varias linguas, entao o filtro "so ingles" continua valendo
         model = WhisperModel(os.environ.get("TRADUTOR_MODELO_CPU", "small"), device="cpu", compute_type="int8",
                              cpu_threads=max(2, (os.cpu_count() or 4) - 2))
+        MODELS["nome"] = os.environ.get("TRADUTOR_MODELO_CPU", "small") + " (processador)"
     _mt = MT("ooeoeo/opus-mt-tc-big-en-pt-ct2-float16")
     en2pt = lambda t, beam=2: pt_br(_mt(t, beam))
     pt2en = MT("ooeoeo/opus-mt-ROMANCE-en-ct2-float16")

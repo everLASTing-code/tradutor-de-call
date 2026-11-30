@@ -36,12 +36,23 @@ URL = f"http://localhost:{PORT}"
 TESTE = os.environ.get("TRADUTOR_TESTE") == "1"
 TITLE = "Ponte (teste)" if TESTE else "Ponte"   # nome do app (LAST 27/11: "muda o nome")
 janela_win.TITLE = TITLE
-WIN_W, WIN_H = 700, 900          # janela "invisivel": so aparecem as pecas recortadas
-SPLASH_RECT = (200, 14, 300, 52, 26)   # x, y, largura, altura, raio da pilula de carregamento (px CSS)
+# janela "invisivel": so aparecem as pecas recortadas. (30/11) larga pra caber notas e respostas grudadas do lado
+def _tela():
+    try:
+        u = janela_win.user32
+        k = (u.GetDpiForSystem() / 96.0) if hasattr(u, "GetDpiForSystem") else 1.0
+        return int(u.GetSystemMetrics(0) / k), int(u.GetSystemMetrics(1) / k)
+    except Exception:
+        return 1920, 1080
+
+
+SCREEN_W, SCREEN_H = _tela()
+WIN_W, WIN_H = min(1720, SCREEN_W), max(700, min(1100, SCREEN_H - 40))
+SPLASH_RECT = ((WIN_W - 300) // 2, 14, 300, 52, 26)   # x, y, largura, altura, raio da pilula de carregamento (px CSS)
 
 SPLASH = """<!doctype html><html><body style="margin:0;background:#0b0b0d;color:#f4f4f2;overflow:hidden;
 font-family:Segoe UI,system-ui,sans-serif">
-<div style="position:fixed;left:200px;top:14px;width:300px;height:52px;display:flex;align-items:center;
+<div style="position:fixed;left:calc(50% - 150px);top:14px;width:300px;height:52px;display:flex;align-items:center;
 justify-content:center;gap:10px;font-size:13.5px;font-weight:600">
 <span style="width:8px;height:8px;border-radius:50%;background:#ffd200;flex:none;animation:p .9s ease-in-out infinite alternate"></span>
 <span id="t" style="white-space:nowrap">Preparando o tradutor…</span></div>
@@ -239,7 +250,7 @@ if __name__ == "__main__":
     win = webview.create_window(
         TITLE, html=SPLASH, js_api=api,
         width=WIN_W, height=WIN_H, y=24, resizable=False,
-        x=max(0, (janela_win.user32.GetSystemMetrics(0) - WIN_W) // 2),   # no meio, no alto da tela
+        x=max(0, (SCREEN_W - WIN_W) // 2),   # no meio, no alto da tela
         frameless=True, easy_drag=False, shadow=False,
         on_top=True, background_color="#0b0b0d", text_select=True,
     )
