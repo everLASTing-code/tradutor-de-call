@@ -2,6 +2,10 @@
 
 Se o Windows mostrar "O Windows protegeu o computador", clica em "Mais informações" e em "Executar assim mesmo". O aviso aparece porque o instalador não tem assinatura paga.
 
+**Novo na 0.1.9:**
+- Placa de vídeo forte (RTX 2060 6 GB pra cima) agora baixa de verdade o modelo grande de transcrição (~3 GB, em segundo plano, só na primeira vez). Na 0.1.8 o download não acontecia.
+- Se a placa não aceitar um formato, o app tenta o próximo na própria placa em vez de cair pro processador.
+
 **Novo na 0.1.8:**
 - Painéis maiores, com uma alcinha embaixo pra puxar e deixar da altura que quiser.
 - Call, Responder, Notas e Ajustes abrem ao mesmo tempo.

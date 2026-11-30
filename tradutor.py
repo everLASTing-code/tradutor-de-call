@@ -1281,30 +1281,80 @@ def gpu_info():
 
 def gpu_tier(g):
     """LAST 30/11: a 1060 e so a placa dele; o pessoal tem placa mais forte e merece modelo melhor.
-       forte  = RTX 20xx pra cima com 8 GB+: turbo em float16 nas previas + large-v3 completo na frase final
+       forte  = RTX 20xx pra cima com 6 GB+: turbo em float16 nas previas + large-v3 completo na frase final
        media  = placa com Tensor Core (7.0+) e 4 GB+: turbo em float16 (mais fiel que int8)
        basica = GTX 10xx e parecidas (sem float16 rapido): turbo em int8, como era"""
     if not g:
         return "basica"
-    if g["cc"] >= 7.5 and g["mem"] >= 7500:
+    if g["cc"] >= 7.5 and g["mem"] >= 5800:   # RTX 2060 6 GB pra cima: turbo (1,6 GB) + large-v3 (3,1 GB) cabem
         return "forte"
     if g["cc"] >= 7.0 and g["mem"] >= 3800:
         return "media"
     return "basica"
 
 
+FINAL_REPO = "Systran/faster-whisper-large-v3"
+FINAL_FILES = ("config.json", "preprocessor_config.json", "tokenizer.json", "vocabulary.json", "model.bin")
+
+
+def baixar_final():
+    """Baixa o large-v3 direto do Hugging Face pra DATA\\modelos (30/11).
+    Pelo hub nao dava: depois da 1a abertura o app abre com HF_HUB_OFFLINE=1 e o download nunca acontecia."""
+    import urllib.request
+    dest = os.path.join(DATA, "modelos", "faster-whisper-large-v3")
+    if all(os.path.exists(os.path.join(dest, f)) for f in FINAL_FILES):
+        return dest
+    os.makedirs(dest, exist_ok=True)
+    for f in FINAL_FILES:
+        out = os.path.join(dest, f)
+        if os.path.exists(out):
+            continue
+        tmp = out + ".baixando"
+        have = os.path.getsize(tmp) if os.path.exists(tmp) else 0   # continua de onde parou
+        req = urllib.request.Request(f"https://huggingface.co/{FINAL_REPO}/resolve/main/{f}",
+                                     headers={"User-Agent": "Ponte", **({"Range": f"bytes={have}-"} if have else {})})
+        with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "ab" if have and r.status == 206 else "wb") as fh:
+            last = time.time()
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                if f == "model.bin" and time.time() - last > 20:
+                    last = time.time()
+                    log(f"baixando o large-v3: {fh.tell() / 1e9:.1f} de ~3,1 GB")
+        os.replace(tmp, out)
+    return dest
+
+
+def cuda_model(WhisperModel, name, cts):
+    """Abre o modelo na placa tentando os tipos em ordem (float16 > int8_float16 > int8).
+    Se a placa nao aceitar um, tenta o proximo, em vez de cair direto pro processador."""
+    err = None
+    for ct in cts:
+        try:
+            m = WhisperModel(name, device="cuda", compute_type=ct)
+            m.transcribe(np.zeros(SR, dtype=np.float32), language="en")
+            return m, ct
+        except Exception as e:
+            err = e
+            log(f"{ct} nao rodou na placa:", repr(e)[:120])
+    raise err
+
+
 def load_final_model(WhisperModel):
-    """Baixa (1a vez, ~3 GB) e carrega o large-v3 em segundo plano; ate ficar pronto, a frase final usa o turbo."""
+    """Baixa (1a vez, ~3 GB, em segundo plano) e carrega o large-v3; ate ficar pronto, a frase final usa o turbo."""
     try:
-        log("placa forte: carregando o large-v3 pra frase final (a 1a vez baixa ~3 GB)...")
-        fm = WhisperModel(os.environ.get("TRADUTOR_MODELO_FINAL", "large-v3"), device="cuda", compute_type="float16")
-        fm.transcribe(np.zeros(SR, dtype=np.float32), language="en")
+        log("placa forte: preparando o large-v3 pra frase final (a 1a vez baixa ~3 GB)...")
+        path = os.environ.get("TRADUTOR_MODELO_FINAL") or baixar_final()
+        fm, ct = cuda_model(WhisperModel, path, [os.environ["TRADUTOR_FINAL_CT"]] if os.environ.get("TRADUTOR_FINAL_CT")
+                            else ["float16", "int8_float16", "int8"])
         MODELS["final"] = fm
         MODELS["nome"] = "large-v3 (frase final) + turbo (prévia)"
-        log("large-v3 pronto: frase final no modelo completo")
+        log("large-v3 pronto:", ct, "- frase final no modelo completo")
         broadcast({"type": "model", "nome": MODELS["nome"], "placa": MODELS["placa"]})
     except Exception as e:
-        log("large-v3 nao carregou, fica o turbo:", repr(e)[:150])
+        log("large-v3 nao carregou, fica o turbo:", repr(e)[:200])
 
 
 def start(block=True):
@@ -1321,9 +1371,7 @@ def start(block=True):
         g = gpu_info()
         tier = os.environ.get("TRADUTOR_PLACA") or gpu_tier(g)
         MODELS["placa"] = (g or {}).get("nome", "")
-        ct = "int8" if tier == "basica" else "float16"
-        model = WhisperModel(CFG["whisper"], device="cuda", compute_type=ct)
-        model.transcribe(np.zeros(SR, dtype=np.float32), language="en")
+        model, ct = cuda_model(WhisperModel, CFG["whisper"], ["int8"] if tier == "basica" else ["float16", "int8_float16", "int8"])
         MODELS["nome"] = f"{CFG['whisper']} ({ct})"
         log("whisper:", CFG["whisper"], ct, "na placa", g, "nivel", tier)
         if tier == "forte" and os.environ.get("TRADUTOR_SO_TURBO") != "1":
