@@ -147,8 +147,11 @@ def toggle_capture(h):
 def toggle_visible(h):
     if not h:
         return
-    if user32.IsWindowVisible(h):
-        user32.ShowWindow(h, 0)          # SW_HIDE
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    if user32.IsWindowVisible(h) and user32.GetForegroundWindow() == h:
+        user32.ShowWindow(h, 0)          # SW_HIDE (na frente: esconde)
+    elif user32.IsWindowVisible(h):      # atras de outra janela (nao fica mais sempre por cima): traz pra frente
+        user32.SetForegroundWindow(h)
     else:
         user32.ShowWindow(h, 5)          # SW_SHOW
         user32.SetForegroundWindow(h)
@@ -192,3 +195,55 @@ def hotkeys(bindings):
                 except Exception as e:
                     print("erro no atalho:", repr(e), flush=True)
     threading.Thread(target=run, daemon=True).start()
+
+
+# ---------------------------------------------------------------- monitor (30/11, LAST: "nao se adapta ao monitor")
+class _RECT(ctypes.Structure):
+    _fields_ = [("l", wintypes.LONG), ("t", wintypes.LONG), ("r", wintypes.LONG), ("b", wintypes.LONG)]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", _RECT), ("rcWork", _RECT), ("dwFlags", wintypes.DWORD)]
+
+
+user32.MonitorFromWindow.restype = wintypes.HANDLE
+user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+user32.MonitorFromPoint.restype = wintypes.HANDLE
+user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                wintypes.UINT]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(_RECT)]
+
+
+def _info(hm):
+    mi = _MONITORINFO()
+    mi.cbSize = ctypes.sizeof(_MONITORINFO)
+    if not hm or not user32.GetMonitorInfoW(hm, ctypes.byref(mi)):
+        return None
+    w = mi.rcWork
+    return {"id": int(hm), "work": (w.l, w.t, w.r - w.l, w.b - w.t)}
+
+
+def monitor(h):
+    """Monitor onde a janela esta (o mais perto, se ela estiver entre dois): id e area util (x, y, largura, altura),
+    em pixels da tela (o processo e "system DPI aware", entao e a mesma medida que o Windows usa pra mover a janela)."""
+    return _info(user32.MonitorFromWindow(h, 2)) if h else None   # MONITOR_DEFAULTTONEAREST
+
+
+def monitor_principal():
+    return _info(user32.MonitorFromPoint(wintypes.POINT(0, 0), 1))   # MONITOR_DEFAULTTOPRIMARY
+
+
+def window_rect(h):
+    r = _RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    return r.l, r.t, r.r - r.l, r.b - r.t
+
+
+def place(h, x, y, w, hh):
+    user32.SetWindowPos(h, None, int(x), int(y), int(w), int(hh), 0x0004 | 0x0010)   # NOZORDER | NOACTIVATE
+
+
+def mouse_down():
+    return bool(user32.GetAsyncKeyState(0x01) & 0x8000)   # botao esquerdo apertado (arrastando a janela)

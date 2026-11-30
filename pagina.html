@@ -362,6 +362,7 @@ body.web .apponly{display:none!important}
       <div class="pr"><div class="l"><b>Tamanho da letra</b><span>Ou Ctrl + rodinha do mouse</span></div><input type="range" id="fs" min="17" max="34"></div>
       <div class="pr apponly" id="topRow"><div class="l"><b>Sempre por cima</b></div>
         <div class="seg" id="topSeg"><button data-v="1">Sim</button><button data-v="0">Não</button></div></div>
+      <div class="pr apponly" id="szRow"><div class="l"><b>Tamanho do app</b><span id="szHint">Já se ajusta ao teu monitor; aqui aumenta ou diminui</span></div><input type="range" id="appSz" min="70" max="150" step="10" value="100"></div>
       <div class="pr" id="capRow" style="display:none"><div class="l"><b>No print e na tela compartilhada</b><span>Ctrl+Shift+P troca</span></div>
         <div class="seg" id="hideSeg"><button data-v="1">Invisível</button><button data-v="0">Aparece</button></div></div>
       <div class="pr apponly" id="opRow"><div class="l"><b>Quanto transparente</b><span>Ctrl+Shift+↑ ↓</span></div><input type="range" id="op" min="30" max="100" step="5" value="100"></div>
@@ -379,7 +380,7 @@ body.web .apponly{display:none!important}
       <div class="pr col"><div class="l"><b>De onde vem o áudio</b></div><div id="devs"></div></div>
       <div class="pr"><div class="l"><b>Apagar o chat e recomeçar</b><span>A call anterior fica salva em transcricoes</span></div><button class="ghost" id="clear">Apagar</button></div>
       <div class="pr col"><div class="l"><b>Atalhos</b><span>Funcionam com o Discord na frente</span></div>
-        <div class="keys" id="keysBox"><kbd>Ctrl+Shift+R</kbd>sugerir resposta<br><kbd>Ctrl+Shift+1 2 3</kbd>copiar uma resposta<br><kbd>Ctrl+Shift+L</kbd>ligar ou desligar a captação<br><kbd>Ctrl+Shift+H</kbd>esconder ou mostrar tudo<br><kbd>Ctrl+Shift+↑ ↓</kbd>transparência</div></div>
+        <div class="keys" id="keysBox"><kbd>Ctrl+Shift+R</kbd>sugerir resposta<br><kbd>Ctrl+Shift+1 2 3</kbd>copiar uma resposta<br><kbd>Ctrl+Shift+L</kbd>ligar ou desligar a captação<br><kbd>Ctrl+Shift+H</kbd>trazer pra frente, esconder ou mostrar<br><kbd>Ctrl+Shift+↑ ↓</kbd>transparência</div></div>
       <div class="pr"><div class="l"><b>Restaurar padrões</b><span>Volta tema, cores, fundo e letra ao original</span></div><button class="ghost" id="restore">Restaurar</button></div>
     </div>
     </div>
@@ -861,7 +862,7 @@ document.querySelectorAll("#motionSeg button").forEach(b => b.onclick = () => { 
 document.querySelectorAll("#secSeg button").forEach(b => b.onclick = () => { pref.sec = b.dataset.v; applyPrefs(true); });
 /* menu lateral dos ajustes: Geral · Aparência · Respostas · Atalhos */
 const PAGES = { geral: ["Geral", "Call, captação e áudio"], visual: ["Aparência", "Temas, cores e letra"], ia: ["Respostas", "Qual IA sugere e o contexto da call"], keys: ["Atalhos", "Funcionam com o Discord na frente"] };
-const GROUPS = { visual: ["themeList", "glassSeg", "sws", "op", "fs", "mainSeg", "secSeg", "motionSeg", "topSeg", "restore"], ia: ["notes", "iaSeg", "tradSeg", "meName", "ctxFile", "termsBox"], keys: ["keysBox"] };
+const GROUPS = { visual: ["themeList", "glassSeg", "sws", "op", "fs", "mainSeg", "secSeg", "motionSeg", "topSeg", "appSz", "restore"], ia: ["notes", "iaSeg", "tradSeg", "meName", "ctxFile", "termsBox"], keys: ["keysBox"] };
 /* perfil: nome, contexto fixo e termos de cada pessoa (ficam só no PC dela) */
 { let pT; const savePerfil = body => { clearTimeout(pT); pT = setTimeout(() => fetch("/perfil", { method: "POST", body: JSON.stringify(body()) }).catch(() => toast("Não deu pra salvar")), 600); };
   fetch("/perfil").then(r => r.json()).then(p => { $("meName").value = p.nome || ""; $("ctxFile").value = p.contexto || ""; $("termsBox").value = p.termos || ""; }).catch(() => {});
@@ -1156,7 +1157,14 @@ let appReady = false;
 function setupApp(){
   const a = api(); if (!a || appReady) return; appReady = true;
   document.body.classList.remove("web");
-  segSet("topSeg", "1", false); applyGlass();
+  applyGlass();
+  // sempre por cima: opcao salva, padrao Nao (LAST 30/11: Alt+Tab tem que tirar o app da frente)
+  if (a.get_top) a.get_top().then(v => segSet("topSeg", v ? "1" : "0", false)); else segSet("topSeg", "1", false);
+  // tamanho do app (30/11): o zoom ja segue o monitor; o controle aumenta ou diminui por cima
+  if (a.get_tamanho){ a.get_tamanho().then(v => { $("appSz").value = v; $("szHint").textContent = v + "% · já se ajusta ao teu monitor"; });
+    let szT; $("appSz").oninput = e => { const v = +e.target.value; $("szHint").textContent = v + "% · já se ajusta ao teu monitor";
+      clearTimeout(szT); szT = setTimeout(() => a.set_tamanho(v).then(() => setTimeout(shape, 200)), 350); }; }
+  if (a.tela_pronta) a.tela_pronta();
   $("op").oninput = e => a.set_opacity(e.target.value / 100);
   document.querySelectorAll("#topSeg button").forEach(b => b.onclick = async () => { let on = await a.toggle_top();
     if (on !== (b.dataset.v === "1")) on = await a.toggle_top(); segSet("topSeg", on ? "1" : "0", true); });

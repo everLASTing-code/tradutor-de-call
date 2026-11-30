@@ -2,6 +2,12 @@
 
 Se o Windows mostrar "O Windows protegeu o computador", clica em "Mais informações" e em "Executar assim mesmo". O aviso aparece porque o instalador não tem assinatura paga.
 
+**Novo na 0.2.2:**
+- O app se ajusta ao monitor: ocupa a tela onde está e o tamanho dos painéis acompanha a resolução (num monitor 1366x768 fica menor, num 1440p maior). Se arrastar pra outro monitor, ele se ajusta de novo.
+- Ajustes → Tamanho do app: aumenta ou diminui (70% a 150%) por cima do ajuste automático.
+- Não fica mais sempre por cima: Alt+Tab ou clicar em outra janela tira ele da frente. Quem quiser o jeito antigo liga em Ajustes → Sempre por cima.
+- Ctrl+Shift+H traz o app pra frente quando ele está atrás de outra janela.
+
 **Novo na 0.2.1:**
 - Corrige a 0.2.0, que parava de captar o áudio uns segundos depois de ligar.
 

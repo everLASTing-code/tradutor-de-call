@@ -57,7 +57,14 @@ def _tela():
 
 
 SCREEN_W, SCREEN_H = _tela()
-WIN_W, WIN_H = min(1720, SCREEN_W), max(700, min(1100, SCREEN_H - 40))
+# (30/11, LAST) a janela ocupa a area util do monitor onde esta (so os paineis aparecem, o resto e recortado),
+# e o conteudo ganha um zoom proporcional ao monitor: 1920x1080 = 100%, 1366x768 = ~71%, 2560x1440 = ~133%.
+try:
+    _k0 = (janela_win.user32.GetDpiForSystem() / 96.0) if hasattr(janela_win.user32, "GetDpiForSystem") else 1.0
+    _p = tuple(int(v / _k0) for v in janela_win.monitor_principal()["work"])   # create_window mede em pixels logicos
+except Exception:
+    _p = (0, 0, SCREEN_W, SCREEN_H)
+WIN_X, WIN_Y, WIN_W, WIN_H = _p
 SPLASH_RECT = ((WIN_W - 300) // 2, 14, 300, 52, 26)   # x, y, largura, altura, raio da pilula de carregamento (px CSS)
 
 SPLASH = """<!doctype html><html><body style="margin:0;background:#0b0b0d;color:#f4f4f2;overflow:hidden;
@@ -67,6 +74,78 @@ justify-content:center;gap:10px;font-size:13.5px;font-weight:600">
 <span style="width:8px;height:8px;border-radius:50%;background:#ffd200;flex:none;animation:p .9s ease-in-out infinite alternate"></span>
 <span id="t" style="white-space:nowrap">Preparando o tradutor…</span></div>
 <style>@keyframes p{from{opacity:.25}to{opacity:1}}</style></body></html>"""
+
+
+def conf_get(chave, padrao):
+    try:
+        import json
+        with open(os.path.join(DATA, "config.json"), encoding="utf8") as f:
+            return json.load(f).get(chave, padrao)
+    except Exception:
+        return padrao
+
+
+def conf_set(chave, v):
+    try:
+        import tradutor
+        conf = tradutor.load_conf()
+        conf[chave] = v
+        tradutor.save_conf(conf)
+    except Exception as e:
+        print("nao salvou", chave, repr(e), flush=True)
+
+
+BASE_W, BASE_H = 1920, 1040   # tela em que o layout foi desenhado (1080p tirando a barra de tarefas)
+TELA = {"chave": None, "zoom": 1.0}
+
+
+def zoom_do_monitor(work):
+    """Zoom do conteudo: proporcional ao monitor, vezes o "Tamanho do app" de Ajustes (a pessoa aumenta se quiser)."""
+    _, _, w, h = work
+    k = janela_win.scale(janela_win.hwnd())   # 125%/150% do Windows ja aumentam tudo; o zoom mede em pixels logicos
+    base = max(0.6, min(1.6, min(w / k / BASE_W, h / k / BASE_H)))
+    user = max(0.7, min(1.5, float(conf_get("tamanho_app", 100)) / 100))
+    return round(base * user, 3)
+
+
+def set_zoom(window, z):
+    """Zoom da pagina inteira (WebView2 ZoomFactor): letras, paineis e recorte da janela andam juntos."""
+    try:
+        from System import Action
+        f = window.native
+        f.Invoke(Action(lambda: setattr(f.webview, "ZoomFactor", float(z))))
+        TELA["zoom"] = z
+    except Exception as e:
+        print("zoom nao aplicou:", repr(e), flush=True)
+
+
+def ajustar_tela(window, forcar=False):
+    """Encaixa a janela na area util do monitor onde ela esta e acerta o zoom. Nao mexe enquanto arrasta."""
+    h = janela_win.hwnd()
+    m = janela_win.monitor(h)
+    if not m or (janela_win.mouse_down() and not forcar):
+        return
+    chave = (m["id"], m["work"], conf_get("tamanho_app", 100))
+    if chave == TELA["chave"] and not forcar:
+        return
+    TELA["chave"] = chave
+    x, y, w, hh = m["work"]
+    janela_win.place(h, x, y, w, hh)
+    z = zoom_do_monitor(m["work"])
+    set_zoom(window, z)
+    print(f"tela: monitor {w}x{hh} em ({x},{y}), zoom {z:.0%}", flush=True)
+
+
+def vigiar_tela(window):
+    """Trocou de monitor (arrastou pro outro) ou mudou a resolucao: encaixa de novo."""
+    import time
+    while True:
+        time.sleep(1.0)
+        try:
+            ajustar_tela(window)
+        except Exception as e:
+            print("vigia da tela:", repr(e), flush=True)
+            time.sleep(10)
 
 
 def load_invisivel():
@@ -154,12 +233,29 @@ class Api:
     """Funcoes que a pagina chama de dentro da janela."""
     def __init__(self):
         self._window = None
-        self._top = True
+        self._top = conf_get("por_cima", False) is True
 
     def toggle_top(self):
         self._top = not self._top
         self._window.on_top = self._top
+        conf_set("por_cima", self._top)
         return self._top
+
+    def get_top(self):
+        return self._top
+
+    def get_tamanho(self):
+        return int(conf_get("tamanho_app", 100))
+
+    def set_tamanho(self, v):
+        """Ajustes -> Tamanho do app (70% a 150%), por cima do zoom do monitor."""
+        conf_set("tamanho_app", max(70, min(150, int(v))))
+        ajustar_tela(self._window, forcar=True)
+        return TELA["zoom"]
+
+    def tela_pronta(self):
+        """A pagina carregou: zoom de novo (trocar de pagina pode voltar o zoom pra 100%)."""
+        ajustar_tela(self._window, forcar=True)
 
     def is_app(self):
         return True
@@ -300,6 +396,7 @@ def boot(window, api):
             if auto_upd:   # baixa a proxima versao em segundo plano (instala na proxima abertura)
                 threading.Thread(target=atualizar.baixar, args=(DATA, _v), daemon=True).start()
         window.load_url(URL)
+        threading.Thread(target=vigiar_tela, args=(window,), daemon=True).start()
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -313,10 +410,9 @@ if __name__ == "__main__":
     api = Api()
     win = webview.create_window(
         TITLE, html=SPLASH, js_api=api,
-        width=WIN_W, height=WIN_H, y=24, resizable=False,
-        x=max(0, (SCREEN_W - WIN_W) // 2),   # no meio, no alto da tela
+        width=WIN_W, height=WIN_H, x=WIN_X, y=WIN_Y, resizable=False,
         frameless=True, easy_drag=False, shadow=False,
-        on_top=True, background_color="#0b0b0d", text_select=True,
+        on_top=api._top, background_color="#0b0b0d", text_select=True,
     )
     webview.start(boot, (win, api), gui="edgechromium", private_mode=False,
                   storage_path=os.path.join(DATA, ".janela_teste" if TESTE else ".janela"))
