@@ -4,7 +4,8 @@ Ouve o audio do PC (o que sai no fone/caixa, ex.: Discord), transcreve o ingles
 com faster-whisper e mostra a traducao em PT-BR numa pagina local.
 Tambem traduz o que o LAST escreve em PT para um ingles curto e informal.
 
-Tudo roda offline no PC: faster-whisper (small.en) + modelos opus-mt em ctranslate2.
+Roda no PC: faster-whisper (large-v3-turbo na placa, small no processador) + detector de voz Silero
++ modelos opus-mt em ctranslate2. Opcional e pago: Deepgram ou ElevenLabs Scribe pra frase pronta.
 Abrir: http://localhost:8770
 """
 import json
@@ -89,7 +90,38 @@ CFG = {
     "silence_end": 0.45,     # silencio que fecha a frase (s)
     "max_len": 9.0,          # frase maxima antes de cortar (s)
     "partial_every": 0.25,    # previa a cada (s); na GPU da pra ser mais rapido
+    # VAD (02/12, LAST: "algo que nao embole tanto a transcricao"): quem decide se tem gente falando e o Silero
+    # (o mesmo detector de voz que o faster-whisper ja traz), nao mais so o volume. Barulho, musica e teclado
+    # nao seguram mais a frase aberta, e a frase fecha na pausa de verdade. TRADUTOR_VAD=0 volta pro volume.
+    "vad": os.environ.get("TRADUTOR_VAD", "1") != "0",
+    "vad_on": 0.5,           # certeza de voz pra comecar uma fala
+    "vad_off": 0.35,         # abaixo disso conta como pausa
 }
+VAD_WIN = 512 * 32           # ~1 s de audio que o detector olha a cada bloco
+VAD = {"m": None, "tried": False}
+
+
+def load_vad():
+    """Abre o detector de voz uma vez (roda no processador, ~2 ms por bloco). Sem ele, volta pro volume."""
+    if not VAD["tried"]:
+        VAD["tried"] = True
+        if CFG["vad"]:
+            try:
+                from faster_whisper.vad import get_vad_model
+                VAD["m"] = get_vad_model()
+                VAD["m"](np.zeros(VAD_WIN, dtype=np.float32))
+                log("detector de voz (VAD) ligado: a frase fecha nas pausas da fala")
+            except Exception as e:
+                VAD["m"] = None
+                log("detector de voz indisponivel, usando o volume:", repr(e)[:160])
+    return VAD["m"]
+
+
+def voice_prob(vad, ring, n):
+    """Certeza de voz (0-1) dos ultimos n amostras, olhando ~1 s pra tras pra ter contexto."""
+    out = np.asarray(vad(ring)).reshape(-1)
+    k = max(1, -(-n // 512))
+    return float(out[-k:].max())
 # velocidade da transcricao, escolhida em Ajustes (LAST 22/11: "opcao pra pessoa escolher; tempo real = muito rapido")
 #   prev = previa a cada (s) | min = fala minima antes da 1a previa (s) | fim = silencio que fecha a frase (s)
 #   beam = capricho da frase final | det = conferir a lingua: none / smart / always | hist = usar falas anteriores como contexto
@@ -259,9 +291,111 @@ def ia_key(conf, ia):
     return (conf.get(ia + "_key") or os.environ.get(PROVIDERS[ia]["env"]) or "").strip()
 
 
+# ---------------------------------------------------------------- transcricao na nuvem (opcional, paga)
+# (02/12, LAST) Deepgram Nova-3 e ElevenLabs Scribe em Ajustes, pra quem quiser ligar. A previa ao vivo segue no
+# Whisper do PC; so a frase pronta vai pra nuvem, com a chave da propria pessoa (fica so no config.json deste PC,
+# nunca no repositorio nem na pagina). Se a nuvem falhar ou demorar, a frase sai no Whisper local, sem travar.
+STT = {
+    "deepgram": {"nome": "Deepgram Nova-3", "env": "DEEPGRAM_API_KEY", "preco": "uns US$ 0,26 por hora de call"},
+    "scribe": {"nome": "ElevenLabs Scribe", "env": "ELEVENLABS_API_KEY", "preco": "uns US$ 0,22 a 0,40 por hora de call"},
+}
+STT_STATE = {"err": "", "pause_until": 0.0}
+
+
+def stt_key(conf, p):
+    return (conf.get(p + "_key") or os.environ.get(STT[p]["env"]) or "").strip()
+
+
+def stt_provider(conf):
+    p = conf.get("stt", "local")
+    return p if p in STT and stt_key(conf, p) else None
+
+
+def stt_status(conf):
+    return {"stt": conf.get("stt", "local") if conf.get("stt") in STT else "local", "stt_err": STT_STATE["err"],
+            "stts": [{"id": k, "nome": v["nome"], "preco": v["preco"], "tem_chave": bool(stt_key(conf, k))}
+                     for k, v in STT.items()]}
+
+
+def wav_bytes(audio):
+    import io
+    import wave
+    pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm)
+    return b.getvalue()
+
+
+def stt_terms(limit=40):
+    """Nomes e termos de Ajustes (separados por virgula) pra nuvem acertar nome do time e produto."""
+    out = []
+    for t in re.split(r"[,\n;]+", PROMPT or ""):
+        t = t.strip().strip(".")
+        if 1 < len(t) <= 40 and t.lower() not in (x.lower() for x in out):
+            out.append(t)
+    return out[:limit]
+
+
+def cloud_stt(p, key, audio, lang, timeout=6):
+    """Manda a frase pronta pra nuvem. Devolve (texto, idioma) ou levanta erro."""
+    import urllib.parse
+    import urllib.request
+    data = wav_bytes(audio)
+    if p == "deepgram":
+        q = [("model", "nova-3"), ("smart_format", "true"), ("punctuate", "true")]
+        q += [("language", lang)] if lang else [("detect_language", "true")]
+        if lang == "en" and state.get("ctx", "crown") == "crown":
+            q += [("keyterm", t) for t in stt_terms()]
+        req = urllib.request.Request("https://api.deepgram.com/v1/listen?" + urllib.parse.urlencode(q), data=data,
+                                     headers={"Authorization": "Token " + key, "Content-Type": "audio/wav"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            d = json.loads(r.read().decode("utf8"))
+        ch = d["results"]["channels"][0]
+        return ch["alternatives"][0].get("transcript", "").strip(), (ch.get("detected_language") or lang or "en")[:2]
+    # ElevenLabs Scribe (multipart na mao: sem dependencia nova no .exe)
+    bnd = "----ponte" + os.urandom(8).hex()
+    fields = [("model_id", "scribe_v2"), ("tag_audio_events", "false"), ("diarize", "false")]
+    if lang:
+        fields.append(("language_code", lang))
+    body = b"".join(f'--{bnd}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields)
+    body += (f'--{bnd}\r\nContent-Disposition: form-data; name="file"; filename="fala.wav"\r\n'
+             f'Content-Type: audio/wav\r\n\r\n').encode() + data + f"\r\n--{bnd}--\r\n".encode()
+    req = urllib.request.Request("https://api.elevenlabs.io/v1/speech-to-text", data=body,
+                                 headers={"xi-api-key": key, "Content-Type": "multipart/form-data; boundary=" + bnd})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        d = json.loads(r.read().decode("utf8"))
+    lc = (d.get("language_code") or lang or "en").lower()
+    return (d.get("text") or "").strip(), ("pt" if lc.startswith(("pt", "por")) else "en" if lc.startswith("en") else lc[:2])
+
+
+def try_cloud_stt(audio, lang):
+    """(texto, idioma) da nuvem, ou None pra usar o Whisper local. Erro = 1 aviso e 60 s no local."""
+    conf = load_conf()
+    p = stt_provider(conf)
+    if not p or time.time() < STT_STATE["pause_until"]:
+        return None
+    t0 = time.time()
+    try:
+        txt, det = cloud_stt(p, stt_key(conf, p), audio, lang)
+    except Exception as e:
+        code = getattr(e, "code", None)
+        msg = {401: "chave recusada", 402: "sem crédito", 403: "chave sem permissão", 429: "limite de uso"}.get(
+            code, "sem resposta (internet ou serviço fora)")
+        STT_STATE.update(err=f"{STT[p]['nome']}: {msg}. Usando o local por 1 min.", pause_until=time.time() + 60)
+        log("nuvem falhou:", p, repr(e)[:160])
+        broadcast({"type": "config", **ia_status(conf)})
+        return None
+    if STT_STATE["err"]:
+        STT_STATE["err"] = ""
+        broadcast({"type": "config", **ia_status(conf)})
+    log(f"nuvem ({p}) {time.time() - t0:.1f}s:", txt[:80])
+    return re.sub(r"\s*\((?:[a-z ]+)\)\s*", " ", txt).strip(), det
+
+
 def ia_status(conf=None):
     conf = conf or load_conf()
-    return {"ia": conf.get("ia", "off"), "tradutor": conf.get("tradutor", "ia"), "trad_ia": trad_provider(conf),
+    return {**stt_status(conf), "ia": conf.get("ia", "off"), "tradutor": conf.get("tradutor", "ia"), "trad_ia": trad_provider(conf),
             "ias": [{"id": k, "nome": p["nome"], "tem_chave": bool(ia_key(conf, k)),
                      "model": conf.get(k + "_model") or p["model"]} for k, p in PROVIDERS.items()]}
 
@@ -675,7 +809,13 @@ def pick_block(name, d):
 # ---------------------------------------------------------------- transcricao
 def main_loop(in_q, model, en2pt, gen=0):
     buf = []          # blocos da frase atual
+    bp = []           # certeza de voz (ou volume) de cada bloco do buf: escolhe onde cortar frase comprida
     pre = []          # 0,3 s antes da fala
+    pp = []
+    vad = load_vad()
+    ring = np.zeros(VAD_WIN, dtype=np.float32)
+    carry_next = None   # frase comprida cortada na pausa: o resto ja comeca a proxima fala
+    pending = []        # blocos que ficaram pra depois da frase que fechou
     silent = 0.0
     speaking = False
     last_partial = 0.0
@@ -804,6 +944,17 @@ def main_loop(in_q, model, en2pt, gen=0):
         # Testado: recente antes dos termos = "...animation. Okay, any questions?"
         rec = recent_text() if sp["hist"] else ""
         prompt = (rec + "... " if rec else "") + (PROMPT if state.get("ctx", "crown") == "crown" else "")
+        # nuvem (02/12, opcional e paga): so a frase pronta, so o que os outros falam (o microfone segue local)
+        if final and not mic_mode():
+            got = try_cloud_stt(audio, lang)
+            if got is not None:
+                txt, det = got
+                if det != "en" and only_en:
+                    return "", det
+                low = txt.lower()
+                if not txt or low in HALLUCINATIONS or len(txt.split()) < 3:
+                    return "", det if txt else "?"
+                return txt, (det if det in ("pt", "en") else "en")
         # placa forte (30/11): a frase final passa no modelo grande completo; a previa segue no turbo, que e rapido
         m = (MODELS.get("final") or model) if final else model
         segs, info = m.transcribe(
@@ -852,39 +1003,71 @@ def main_loop(in_q, model, en2pt, gen=0):
         return txt, en2pt(txt, beam)
 
     while True:
-        raw = [in_q.get()]
+        if pending:     # blocos que chegaram depois de uma frase fechar: seguem antes dos novos
+            raw = []
+        else:
+            raw = [in_q.get()]
         if state.get("laco", 0) != gen:
             return   # este laco ficou preso na placa e outro ja assumiu
         state["beat"] = time.time()   # sinal de vida pro vigia (travou = para de bater)
         # junta o que estiver acumulado (se a transcricao atrasou)
         while not in_q.empty():
             raw.append(in_q.get())
-        blocks = [b for b in (pick_block(n, d) for n, d in raw) if b is not None]
+        blocks = pending + [b for b in (pick_block(n, d) for n, d in raw) if b is not None]
+        pending = []
         if not blocks:
             continue
-        for b in blocks:
+        if carry_next is not None:   # o resto da frase cortada vira a fala nova, sem perder nenhum pedaco
+            cb, cp = carry_next
+            carry_next = None
+            speaking, silent = True, 0.0
+            buf, bp = list(cb), list(cp)
+            seg_id += 1
+            seg_t0 = aclock - sum(len(x) for x in buf) / SR
+            last_partial = time.time()
+        for bi, b in enumerate(blocks):
             aclock += len(b) / SR
             rms = float(np.sqrt(np.mean(b * b))) if b.size else 0.0
             state["level"] = rms
             if state["paused"]:
-                buf, pre, speaking, silent = [], [], False, 0.0
+                buf, bp, pre, pp, speaking, silent, carry_next = [], [], [], [], False, 0.0, None
                 continue
             th = max(CFG["threshold"], 0.012) if mic_mode() else CFG["threshold"]
-            if rms > th:
+            if vad is not None:
+                bf = b.astype(np.float32, copy=False)
+                ring = np.concatenate([ring[len(bf):], bf]) if len(bf) < VAD_WIN else bf[-VAD_WIN:]
+                try:
+                    pr = voice_prob(vad, ring, len(b))
+                except Exception as e:
+                    log("detector de voz falhou, usando o volume:", repr(e)[:120])
+                    vad, pr = None, None
+            if vad is not None:
+                # voz = o detector acha que e fala E tem algum volume (a Sensibilidade em Ajustes segue valendo)
+                talk = pr >= (CFG["vad_off"] if speaking else CFG["vad_on"]) and rms > th * 0.3
+                score = pr
+            else:
+                talk = rms > th
+                score = rms
+            if talk:
                 if not speaking:
                     speaking = True
                     seg_t0 = aclock - len(b) / SR - len(pre) * BLOCK / SR   # quando essa fala comecou (pra juntar frases)
-                    buf = list(pre)
+                    buf, bp = list(pre), list(pp)
                     seg_id += 1
                     last_partial = time.time()
                 silent = 0.0
-                buf.append(b)
+                buf.append(b); bp.append(score)
             elif speaking:
-                buf.append(b)
+                buf.append(b); bp.append(score)
                 silent += len(b) / SR
             else:
-                pre.append(b)
-                pre = pre[-3:]
+                pre.append(b); pp.append(score)
+                pre, pp = pre[-4:], pp[-4:]
+            # (02/12) a frase fecha no bloco certo. Antes, quando o Whisper atrasava, vinham 10-20 blocos de uma vez
+            # e so o fim do lote era olhado: a pausa no meio passava batida e duas frases saiam grudadas ("embolado").
+            if speaking and (silent >= speed()["fim"] or len(buf) * BLOCK / SR >= CFG["max_len"]):
+                pending = blocks[bi + 1:]
+                break
 
         now = time.time()
         if now - last_level_sent > 0.1 and not state["paused"]:   # desligado: nao manda nivel (a janela fica parada)
@@ -900,13 +1083,23 @@ def main_loop(in_q, model, en2pt, gen=0):
         end = silent >= fim or dur >= CFG["max_len"]
         if end:
             silent_at_end = silent
+            carry_dur = 0.0
+            if silent < fim and len(buf) > 30:
+                # frase comprida sem pausa (02/12): antes cortava seco no meio da palavra. Agora corta no ponto
+                # de menos voz dos ultimos 3 s e o resto ja comeca a proxima fala (a linha depois e juntada).
+                lo, hi = max(10, len(buf) - 30), len(buf) - 2
+                k = lo + int(np.argmin(bp[lo:hi]))
+                carry_next = (buf[k:], bp[k:])
+                carry_dur = sum(len(x) for x in buf[k:]) / SR
+                buf, bp = buf[:k], bp[:k]
+                dur = sum(len(x) for x in buf) / SR
             audio = np.concatenate(buf)
-            speaking, silent, buf = False, 0.0, []
+            speaking, silent, buf, bp = False, 0.0, [], []
             if dur - fim < 0.4:
                 broadcast({"type": "drop", "id": seg_id})
                 continue
             t0 = time.time()
-            end_t = aclock - silent_at_end
+            end_t = aclock - silent_at_end - carry_dur
             last = history[-1] if history else None
             # FALA CORRIDA OUVIDA DE NOVO (27/11, LAST: "ta transcrevendo errado muita coisa"): quem fala com
             # pausas virava pedacinhos de 1-2 s ("of the channel", "with some time.") e o Whisper sem contexto
@@ -1141,6 +1334,27 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 log("topicos falharam:", repr(e)[:200])
                 self._json({"error": "Não deu pra anotar agora.", "items": []})
+        elif self.path == "/stt":  # quem transcreve a frase pronta: local (gratis) / deepgram / scribe (pagos)
+            conf = load_conf()
+            conf["stt"] = body.get("v") if body.get("v") in STT else "local"
+            STT_STATE.update(err="", pause_until=0.0)
+            save_conf(conf)
+            broadcast({"type": "config", **ia_status(conf)})
+            self._json(ia_status(conf))
+        elif self.path == "/stt_key":  # a pessoa cola a chave da Deepgram ou da ElevenLabs em Ajustes
+            conf = load_conf()
+            p = body.get("p")
+            if p not in STT:
+                return self._json({"error": "serviço desconhecido"})
+            k = str(body.get("key") or "").strip()[:300]
+            if k:
+                conf[p + "_key"] = k
+            else:
+                conf.pop(p + "_key", None)
+            STT_STATE.update(err="", pause_until=0.0)
+            save_conf(conf)
+            broadcast({"type": "config", **ia_status(conf)})
+            self._json(ia_status(conf))
         elif self.path == "/ia":  # o LAST liga/desliga as sugestoes no menu do app
             conf = load_conf()
             conf["ia"] = body.get("ia") if body.get("ia") in ("off", *PROVIDERS) else "off"

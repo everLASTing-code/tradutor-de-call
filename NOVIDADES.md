@@ -2,6 +2,14 @@
 
 Se o Windows mostrar "O Windows protegeu o computador", clica em "Mais informações" e em "Executar assim mesmo". O aviso aparece porque o instalador não tem assinatura paga.
 
+**Novo na 0.2.3:**
+- Transcrição menos embolada: um detector de voz decide quando a pessoa parou de falar, e a frase fecha na pausa de verdade. Barulho, música e teclado não seguram mais a frase aberta.
+- Corrige frases grudadas: quando a transcrição atrasava um pouco, a pausa entre duas frases passava batida e elas saíam juntas, cortadas no meio da palavra.
+- Frase comprida sem pausa agora é cortada no ponto mais quieto, não no meio da palavra.
+- Ajustes → Quem transcreve: dá pra ligar Deepgram Nova-3 ou ElevenLabs Scribe pra frase pronta. São pagos (centavos de dólar por hora de call) e usam a chave da API da própria pessoa, que fica só no PC. A prévia ao vivo segue no PC, e se a nuvem falhar a frase sai no PC mesmo.
+- Alfinete do lado do X: fixa o app por cima, e o Alt+Tab não tira mais ele da frente. Clica de novo pra soltar.
+- Notas: o Limpar apaga no primeiro clique e vira "Desfazer" por 8 segundos. A borracha do desenho pega o traço com mais facilidade.
+
 **Novo na 0.2.2:**
 - O app se ajusta ao monitor: ocupa a tela onde está e o tamanho dos painéis acompanha a resolução (num monitor 1366x768 fica menor, num 1440p maior). Se arrastar pra outro monitor, ele se ajusta de novo.
 - Ajustes → Tamanho do app: aumenta ou diminui (70% a 150%) por cima do ajuste automático.

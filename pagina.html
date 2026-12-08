@@ -65,6 +65,8 @@ button{cursor:pointer;border:0;background:none}
 .tb .d{position:absolute;top:10px;right:20px;width:7px;height:7px;border-radius:50%;background:var(--crown-ink);transform:scale(0)}
 .xp{width:36px;height:36px;border-radius:50%;padding:0;justify-content:center;color:var(--mute)}
 .xp:hover{color:var(--ink)}
+#pin.on{color:var(--on-crown);background:var(--crown)}
+#pin svg{transition:transform .25s ease} #pin.on svg{transform:rotate(-35deg)}
 .xp svg{width:14px;height:14px}
 /* aviso rápido: aparece por cima da pílula do meio */
 .toast{position:absolute;inset:0;border-radius:30px;background:var(--bg);display:flex;align-items:center;justify-content:center;
@@ -224,7 +226,8 @@ body.web .apponly{display:none!important}
 .sw.on{box-shadow:0 0 0 3px var(--bg),0 0 0 4.5px var(--ink)}
 .sw.pick{position:relative;overflow:hidden;background:conic-gradient(#ff5f57,#ffd200,#7ee081,#6cb6ff,#ff7eb6,#ff5f57)}
 .sw.pick input{position:absolute;inset:-8px;width:40px;height:40px;opacity:0;cursor:pointer}
-#iaBox{display:flex;flex-direction:column;gap:8px}
+#iaBox,#sttBox{display:flex;flex-direction:column;gap:8px}
+.mdl{font-size:12px;color:var(--mute)}
 .iaSt{font-size:12.5px;color:var(--mute);display:flex;align-items:center;gap:8px}
 .iaSt::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dim);flex:none}
 .iaSt.ok::before{background:var(--green)} .iaSt.no::before{background:var(--crown)}
@@ -260,6 +263,7 @@ body.web .apponly{display:none!important}
       <button class="tb" id="tNotes" title="Bloco de notas (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Notas<span class="d"></span></button>
       <button class="tb" id="tSet" title="Ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.6 2.3 2.7-.5.6 2.7 2.6 1-1 2.5 1.7 2.2-2.1 1.8.3 2.7-2.7.5-1.2 2.5-2.5-1.2-2.5 1.2-1.2-2.5-2.7-.5.3-2.7-2.1-1.8L5.5 11l-1-2.5 2.6-1 .6-2.7 2.7.5z"/></svg>Ajustes<span class="d"></span></button>
     </div>
+    <button class="pill xp apponly" id="pin" data-shape title="Fixar por cima (não some no Alt+Tab)" aria-label="Fixar por cima" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg></button>
     <button class="pill xp" id="quit" data-shape title="Fechar o tradutor" aria-label="Fechar o tradutor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <button class="pill" id="upd" data-shape style="display:none" title="Baixar e instalar a versão nova"><span id="updT"></span><b id="updA">Atualizar</b></button>
@@ -360,7 +364,7 @@ body.web .apponly{display:none!important}
       <div class="pr"><div class="l"><b>Segunda língua embaixo</b></div>
         <div class="seg" id="secSeg"><button data-v="1">Mostrar</button><button data-v="0">Esconder</button></div></div>
       <div class="pr"><div class="l"><b>Tamanho da letra</b><span>Ou Ctrl + rodinha do mouse</span></div><input type="range" id="fs" min="17" max="34"></div>
-      <div class="pr apponly" id="topRow"><div class="l"><b>Sempre por cima</b></div>
+      <div class="pr apponly" id="topRow"><div class="l"><b>Sempre por cima</b><span>Ou o alfinete do lado do X</span></div>
         <div class="seg" id="topSeg"><button data-v="1">Sim</button><button data-v="0">Não</button></div></div>
       <div class="pr apponly" id="szRow"><div class="l"><b>Tamanho do app</b><span id="szHint">Já se ajusta ao teu monitor; aqui aumenta ou diminui</span></div><input type="range" id="appSz" min="70" max="150" step="10" value="100"></div>
       <div class="pr" id="capRow" style="display:none"><div class="l"><b>No print e na tela compartilhada</b><span>Ctrl+Shift+P troca</span></div>
@@ -376,7 +380,13 @@ body.web .apponly{display:none!important}
         </div></div>
       <div class="pr"><div class="l"><b>Motor da tradução</b><span id="tradHint">A IA traduz pelo sentido, com gíria</span></div>
         <div class="seg" id="tradSeg"><button data-v="ia">IA (melhor)</button><button data-v="local">Offline</button></div></div>
-      <div class="pr"><div class="l"><b>Transcrição</b><span id="mdlHint">Escolhida pela tua placa de vídeo</span></div></div>
+      <div class="pr col"><div class="l"><b>Quem transcreve</b><span id="sttHint">No PC, de graça</span></div>
+        <div class="seg wide" id="sttSeg"><button data-v="local">No PC (grátis)</button><button data-v="deepgram">Deepgram</button><button data-v="scribe">ElevenLabs Scribe</button></div>
+        <div id="sttBox">
+          <div class="iaSt" id="sttSt"></div>
+          <div class="iaRow"><input id="sttKey" type="password" autocomplete="off" spellcheck="false" aria-label="Chave da API"><button class="ghost" id="sttSave">Salvar</button></div>
+        </div>
+        <span class="mdl" id="mdlHint">Escolhida pela tua placa de vídeo</span></div>
       <div class="pr col"><div class="l"><b>De onde vem o áudio</b></div><div id="devs"></div></div>
       <div class="pr"><div class="l"><b>Apagar o chat e recomeçar</b><span>A call anterior fica salva em transcricoes</span></div><button class="ghost" id="clear">Apagar</button></div>
       <div class="pr col"><div class="l"><b>Atalhos</b><span>Funcionam com o Discord na frente</span></div>
@@ -920,6 +930,7 @@ $("clear").onclick = resetChat;
 let iaState = { ia: "off", ias: [] };
 function setIa(c){
   if (c && c.ias) iaState = c;
+  setStt(c);
   segSet("tradSeg", iaState.tradutor === "local" ? "local" : "ia", pOpen);
   const tn = (iaState.ias.find(x => x.id === iaState.trad_ia) || {}).nome;
   $("tradHint").textContent = iaState.tradutor === "local" ? "Roda no PC, sem internet. Mais duro com gíria"
@@ -933,6 +944,26 @@ function setIa(c){
   $("iaKey").value = ""; $("iaKey").placeholder = p.tem_chave ? "Colar outra chave (opcional)" : `Cola aqui a chave da API do ${p.nome}`;
   if (document.activeElement !== $("iaModel")) $("iaModel").value = p.model;
 }
+/* quem transcreve (02/12): no PC (grátis) ou na nuvem (Deepgram / ElevenLabs Scribe, pagos, chave da pessoa).
+   A prévia ao vivo segue no PC; só a frase pronta vai pra nuvem. */
+function setStt(c){
+  if (!c || !c.stts) return;
+  const v = c.stt || "local", p = c.stts.find(x => x.id === v);
+  segSet("sttSeg", p ? v : "local", pOpen);
+  $("sttBox").style.display = p ? "flex" : "none";
+  $("sttHint").textContent = p ? `Pago: ${p.preco}, cobrado na tua conta da ${p.id === "scribe" ? "ElevenLabs" : "Deepgram"}. A prévia segue no PC; só a frase pronta vai pra nuvem.`
+    : "No PC, de graça, com o detector de voz cortando nas pausas";
+  if (!p) return;
+  const err = c.stt_err || "";
+  $("sttSt").className = "iaSt " + (err ? "no" : p.tem_chave ? "ok" : "no");
+  $("sttSt").textContent = err || (p.tem_chave ? `Chave da ${p.nome} já está neste PC. Ligado.` : `Falta a tua chave da API da ${p.nome}. Sem ela, segue no PC.`);
+  $("sttKey").value = ""; $("sttKey").placeholder = p.tem_chave ? "Colar outra chave (opcional)" : `Cola aqui a chave da ${p.nome}`;
+}
+const postStt = (url, body) => fetch(url, { method: "POST", body: JSON.stringify(body) }).then(r => r.json()).then(c => { setStt(c); return c; }).catch(() => toast("Não deu pra salvar"));
+document.querySelectorAll("#sttSeg button").forEach(b => b.onclick = () => postStt("/stt", { v: b.dataset.v }));
+$("sttSave").onclick = () => { const k = $("sttKey").value.trim(); if (!k) return toast("Cola a chave primeiro");
+  postStt("/stt_key", { p: document.querySelector("#sttSeg button.on")?.dataset.v, key: k }).then(() => toast("Chave salva neste PC")); };
+$("sttKey").onkeydown = e => { if (e.key === "Enter") $("sttSave").click(); };
 const postIa = (url, body) => fetch(url, { method: "POST", body: JSON.stringify(body) }).then(r => r.json()).then(setIa).catch(() => toast("Não deu pra salvar"));
 document.querySelectorAll("#iaSeg button").forEach(b => b.onclick = () => postIa("/ia", { ia: b.dataset.v }));
 document.querySelectorAll("#tradSeg button").forEach(b => b.onclick = () => postIa("/tradutor", { v: b.dataset.v }));
@@ -1027,8 +1058,16 @@ function drawStroke(s){
   ix.stroke(); ix.globalAlpha = 1; }
 function drawInk(){ ix.clearRect(0, 0, ink.width, ink.height); strokes.forEach(drawStroke); if (drawing) drawStroke(drawing); }
 const at = e => { const r = nwrap.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10]; };
+/* borracha (02/12): antes so apagava se o mouse caisse a ~9 px de um ponto do traco; risco rapido tem pontos
+   espalhados e quase nunca pegava. Agora mede a distancia ate o segmento, com folga maior. */
+function segD2(q, a, b){ const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L)) : 0;
+  const x = a[0] + t * dx - q[0], y = a[1] + t * dy - q[1]; return x * x + y * y; }
+function hitStroke(s, q){ const r2 = (s.t === "hl" ? 18 : 12) ** 2, p = s.p;
+  if (p.length < 2) return p.length && segD2(q, p[0], p[0]) < r2;
+  for (let i = 1; i < p.length; i++) if (segD2(q, p[i - 1], p[i]) < r2) return true; return false; }
 function eraseAt(q){ const n = strokes.length;
-  strokes = strokes.filter(s => !s.p.some(([x, y]) => (x - q[0]) ** 2 + (y - q[1]) ** 2 < (s.t === "hl" ? 160 : 90)));
+  strokes = strokes.filter(s => !hitStroke(s, q));
   if (strokes.length !== n){ drawInk(); padSave(); } }
 ink.addEventListener("pointerdown", e => {
   if (nmode === "text" || e.button !== 0) return;
@@ -1078,9 +1117,20 @@ $("padMd").onclick = async () => {
   const r = await fetch("/export", { method: "POST", body: JSON.stringify({ text: padText() }) }).then(r => r.json()).catch(() => null);
   toast(r && r.ok ? "Salvo em Notas" : "Não deu pra salvar");
 };
-let padArm = 0;
-$("padClear").onclick = () => { if (Date.now() - padArm < 2500){ padArm = 0; pad.innerHTML = ""; strokes = []; sizeInk(); padSave(); return; }
-  padArm = Date.now(); toast("Clica de novo pra limpar as notas e o desenho"); };
+/* limpar (LAST 02/12, "nao funciona bem"): antes pedia 2 cliques em 2,5 s e o 1o clique parecia nao fazer nada.
+   Agora limpa no 1o clique e o botao vira "Desfazer" por 8 s (devolve texto e desenho). */
+let padUndo = null, padUndoT = 0;
+function padClearLabel(){ $("padClear").textContent = padUndo ? "Desfazer" : "Limpar";
+  $("padClear").style.color = padUndo ? "var(--crown-ink)" : ""; }
+$("padClear").onclick = () => {
+  clearTimeout(padUndoT);
+  if (padUndo){ pad.innerHTML = padUndo.html; strokes = padUndo.strokes; padUndo = null; padClearLabel();
+    sizeInk(); padSave(); return toast("Notas de volta"); }
+  if (!pad.innerText.trim() && !pad.querySelector("img") && !strokes.length) return toast("As notas já estão vazias");
+  padUndo = { html: pad.innerHTML, strokes: strokes.slice() };
+  pad.innerHTML = ""; strokes = []; drawing = null; nbody.scrollTop = 0; sizeInk(); padSave(); padClearLabel();
+  toast("Notas apagadas. Desfazer volta tudo");
+  padUndoT = setTimeout(() => { padUndo = null; padClearLabel(); }, 8000); };
 fetch("/pad").then(r => r.json()).then(r => {
   if (r.html) pad.innerHTML = r.html;
   else if (r.text) pad.innerHTML = r.text.split("\n").map(l => `<div>${esc(l) || "<br>"}</div>`).join("");
@@ -1159,7 +1209,13 @@ function setupApp(){
   document.body.classList.remove("web");
   applyGlass();
   // sempre por cima: opcao salva, padrao Nao (LAST 30/11: Alt+Tab tem que tirar o app da frente)
-  if (a.get_top) a.get_top().then(v => segSet("topSeg", v ? "1" : "0", false)); else segSet("topSeg", "1", false);
+  // (LAST 02/12) botao de fixar no topo, do lado do X: fixado = fica por cima mesmo no Alt+Tab
+  const setPin = (on, anim) => { segSet("topSeg", on ? "1" : "0", anim); $("pin").classList.toggle("on", !!on);
+    $("pin").setAttribute("aria-pressed", on ? "true" : "false");
+    $("pin").title = on ? "Fixado por cima (clica pra soltar)" : "Fixar por cima (não some no Alt+Tab)"; };
+  if (a.get_top) a.get_top().then(v => setPin(v, false)); else setPin(true, false);
+  $("pin").onclick = async () => { const on = await a.toggle_top(); setPin(on, true);
+    toast(on ? "Fixado: fica por cima, mesmo no Alt+Tab" : "Solto: o Alt+Tab tira da frente"); };
   // tamanho do app (30/11): o zoom ja segue o monitor; o controle aumenta ou diminui por cima
   if (a.get_tamanho){ a.get_tamanho().then(v => { $("appSz").value = v; $("szHint").textContent = v + "% · já se ajusta ao teu monitor"; });
     let szT; $("appSz").oninput = e => { const v = +e.target.value; $("szHint").textContent = v + "% · já se ajusta ao teu monitor";
@@ -1167,7 +1223,7 @@ function setupApp(){
   if (a.tela_pronta) a.tela_pronta();
   $("op").oninput = e => a.set_opacity(e.target.value / 100);
   document.querySelectorAll("#topSeg button").forEach(b => b.onclick = async () => { let on = await a.toggle_top();
-    if (on !== (b.dataset.v === "1")) on = await a.toggle_top(); segSet("topSeg", on ? "1" : "0", true); });
+    if (on !== (b.dataset.v === "1")) on = await a.toggle_top(); setPin(on, true); });
   shape(); setTimeout(shape, 300); setTimeout(shape, 1200);
   // invisivel no print (LAST 22/11: opcao em Ajustes)
   if (a.get_capture){ $("capRow").style.display = "flex";
@@ -1179,7 +1235,7 @@ function setupApp(){
 if (!api()) document.body.classList.add("web");
 applyPrefs(); setPg("geral", false); applyGlass(); setCall(pref.call !== false);
 (Array.isArray(pref.open) ? pref.open : []).forEach(k => PANELS[k] && setPanel(k, true));   // reabre o que estava aberto
-function setModel(m){ if (m && m.nome) $("mdlHint").textContent = m.nome + (m.placa ? " · " + m.placa : ""); }
+function setModel(m){ if (m && m.nome) $("mdlHint").textContent = "Modelo no PC: " + m.nome + (m.placa ? " · " + m.placa : ""); }
 fetch("/config").then(r => r.json()).then(c => { setModel({ nome: c.modelo, placa: c.placa }); setIa(c); setOnlyEn(c.only_en !== false); setCtx(c.ctx); setSpeed(c.speed); $("notes").value = c.notas || ""; }).catch(() => {});
 window.addEventListener("pywebviewready", setupApp); setupApp();
 document.fonts && document.fonts.ready.then(shape);
