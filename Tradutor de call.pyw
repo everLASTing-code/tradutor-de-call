@@ -62,7 +62,7 @@ else:
     import janela_win  # noqa: E402
 
 PORT = int(os.environ.get("TRADUTOR_PORTA") or 8770)
-URL = f"http://localhost:{PORT}"
+URL = f"http://{'127.0.0.1' if sys.platform == 'darwin' else 'localhost'}:{PORT}"   # Mac: "localhost" faz o sistema pedir permissao de rede local
 # janela de teste (so pra conferir o visual sem mexer na janela que o LAST esta usando):
 # TRADUTOR_TESTE=1 abre com outro titulo, nao esconde de print e grava os recortes num arquivo
 TESTE = os.environ.get("TRADUTOR_TESTE") == "1"

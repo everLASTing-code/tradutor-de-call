@@ -41,6 +41,7 @@ jobs:
         env:
           TRADUTOR_SEM_ATUALIZAR: "1"
           TRADUTOR_DEBUG_ARGV: /tmp/argv.txt
+          TRADUTOR_TESTE: "1"
         run: |
           set +e
           dist/Ponte.app/Contents/MacOS/Ponte 2>/tmp/ponte.err &
@@ -53,14 +54,16 @@ jobs:
           echo "---- copias abertas"; ps ax -o pid,ppid,command | grep "MacOS/Ponte" | grep -v grep | cut -c1-200
           echo "---- argv"; cat /tmp/argv.txt
           echo "---- stderr"; grep -v "ctranslate2\|WKWebView" /tmp/ponte.err | tail -30
-          echo "---- log"; cat "$HOME/Library/Application Support/Ponte/tradutor_log.txt"
+          echo "---- log"; cat "$HOME/Library/Application Support/Ponte/tradutor_log_teste.txt"
           echo "---- ligar a captacao"
           curl -fs -X POST -H "Content-Type: application/json" -d '{"v":false}' http://127.0.0.1:8770/pause; echo
           ( for i in 1 2 3; do say "hello everyone, quick update, we are moving the launch to monday" ; done ) &
           sleep 25
-          echo "---- log depois"; cat "$HOME/Library/Application Support/Ponte/tradutor_log.txt"
+          echo "---- log depois"; cat "$HOME/Library/Application Support/Ponte/tradutor_log_teste.txt"
           ls "$HOME/Library/Application Support/Ponte/transcricoes/" && tail -5 "$HOME/Library/Application Support/Ponte/transcricoes/"*
-          screencapture -x /tmp/tela.png
+          curl -fs -X POST -H "Content-Type: application/json" -d '{"paused":true}' http://127.0.0.1:8770/pause; echo
+          sleep 3; screencapture -x /tmp/tela.png
+          cat "$HOME/Library/Application Support/Ponte/.teste_recorte.json"; echo
           sips -Z 900 -s format jpeg -s formatOptions 45 /tmp/tela.png --out /tmp/tela.jpg >/dev/null
           echo "---- TELA-B64"; base64 -i /tmp/tela.jpg; echo "---- FIM-B64"
 
