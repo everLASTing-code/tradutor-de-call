@@ -17,8 +17,12 @@ os.environ["PYTHONIOENCODING"] = "utf-8"
 # pasta do que e da pessoa (config, notas, transcricoes, log). Instalado pelo .exe fica em %LOCALAPPDATA%\TradutorDeCall;
 # na pasta do projeto e a propria pasta. (mesma regra do tradutor.py)
 FROZEN = bool(getattr(sys, "frozen", False))
-DATA = os.environ.get("TRADUTOR_DADOS") or (
-    os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "TradutorDeCall") if FROZEN else HERE)
+IS_MAC = sys.platform == "darwin"   # (12/12) versao pra Mac: janela_mac no lugar do janela_win
+if IS_MAC:
+    _dados_inst = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Ponte")
+else:
+    _dados_inst = os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "TradutorDeCall")
+DATA = os.environ.get("TRADUTOR_DADOS") or (_dados_inst if FROZEN else HERE)
 os.makedirs(DATA, exist_ok=True)
 
 if "--testar-placa" in sys.argv:   # 30/11: teste da placa num processo separado (se morrer, morre so o teste)
@@ -37,7 +41,10 @@ _log = open(log_path, "w", encoding="utf-8", buffering=1)
 sys.stdout = sys.stderr = _log
 
 import webview  # noqa: E402
-import janela_win  # noqa: E402
+if IS_MAC:
+    import janela_mac as janela_win  # noqa: E402  (mesmas funcoes, feitas pro Mac)
+else:
+    import janela_win  # noqa: E402
 
 PORT = int(os.environ.get("TRADUTOR_PORTA") or 8770)
 URL = f"http://localhost:{PORT}"
@@ -48,6 +55,8 @@ TITLE = "Ponte (teste)" if TESTE else "Ponte"   # nome do app (LAST 27/11: "muda
 janela_win.TITLE = TITLE
 # janela "invisivel": so aparecem as pecas recortadas. (30/11) larga pra caber notas e respostas grudadas do lado
 def _tela():
+    if IS_MAC:
+        return 1920, 1080   # no Mac a janela ainda nao existe aqui; o tamanho certo vem do monitor_principal
     try:
         u = janela_win.user32
         k = (u.GetDpiForSystem() / 96.0) if hasattr(u, "GetDpiForSystem") else 1.0
@@ -60,8 +69,13 @@ SCREEN_W, SCREEN_H = _tela()
 # (30/11, LAST) a janela ocupa a area util do monitor onde esta (so os paineis aparecem, o resto e recortado),
 # e o conteudo ganha um zoom proporcional ao monitor: 1920x1080 = 100%, 1366x768 = ~71%, 2560x1440 = ~133%.
 try:
-    _k0 = (janela_win.user32.GetDpiForSystem() / 96.0) if hasattr(janela_win.user32, "GetDpiForSystem") else 1.0
-    _p = tuple(int(v / _k0) for v in janela_win.monitor_principal()["work"])   # create_window mede em pixels logicos
+    if IS_MAC:   # o Mac ja mede em pontos; NSScreen funciona antes do app abrir
+        import AppKit
+        _vf, _h0 = AppKit.NSScreen.screens()[0].visibleFrame(), AppKit.NSScreen.screens()[0].frame().size.height
+        _p = (int(_vf.origin.x), int(_h0 - _vf.origin.y - _vf.size.height), int(_vf.size.width), int(_vf.size.height))
+    else:
+        _k0 = (janela_win.user32.GetDpiForSystem() / 96.0) if hasattr(janela_win.user32, "GetDpiForSystem") else 1.0
+        _p = tuple(int(v / _k0) for v in janela_win.monitor_principal()["work"])   # create_window mede em pixels logicos
 except Exception:
     _p = (0, 0, SCREEN_W, SCREEN_H)
 WIN_X, WIN_Y, WIN_W, WIN_H = _p
@@ -74,6 +88,9 @@ justify-content:center;gap:10px;font-size:13.5px;font-weight:600">
 <span style="width:8px;height:8px;border-radius:50%;background:#ffd200;flex:none;animation:p .9s ease-in-out infinite alternate"></span>
 <span id="t" style="white-space:nowrap">Preparando o tradutor…</span></div>
 <style>@keyframes p{from{opacity:.25}to{opacity:1}}</style></body></html>"""
+if IS_MAC:   # janela transparente: o fundo some e a pilula ganha o proprio fundo
+    SPLASH = SPLASH.replace("background:#0b0b0d;color", "background:transparent;color").replace(
+        "font-size:13.5px;font-weight:600", "font-size:13.5px;font-weight:600;background:#0b0b0d;border-radius:26px")
 
 
 def conf_get(chave, padrao):
@@ -110,6 +127,13 @@ def zoom_do_monitor(work):
 
 def set_zoom(window, z):
     """Zoom da pagina inteira (WebView2 ZoomFactor): letras, paineis e recorte da janela andam juntos."""
+    if IS_MAC:
+        try:
+            janela_win.set_zoom(window.native, z)
+            TELA["zoom"] = z
+        except Exception as e:
+            print("zoom nao aplicou:", repr(e), flush=True)
+        return
     try:
         from System import Action
         f = window.native
@@ -196,6 +220,9 @@ def ponte_vivo():
 
 def dono_da_porta():
     import subprocess
+    if IS_MAC:
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{PORT}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True).stdout
+        return int(out.split()[0]) if out.split() else None
     out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
                          creationflags=0x08000000).stdout
     for ln in out.splitlines():
@@ -216,7 +243,12 @@ def liberar_porta():
             return False
         time.sleep(1)
     pid = dono_da_porta()
-    if pid and pid != os.getpid():
+    if pid and pid != os.getpid() and IS_MAC:
+        nome = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True).stdout.lower()
+        if "python" in nome or "ponte" in nome:   # so fecha o proprio Ponte travado, nunca outro programa
+            print("Ponte travado na porta (pid", pid, "): fechando", flush=True)
+            subprocess.run(["kill", "-9", str(pid)], capture_output=True)
+    elif pid and pid != os.getpid():
         nome = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
                               text=True, creationflags=0x08000000).stdout.lower()
         if "python" in nome or "tradutordecall" in nome:   # so fecha o proprio Ponte travado, nunca outro programa
@@ -260,10 +292,17 @@ class Api:
     def is_app(self):
         return True
 
-    def shape(self, rects):
-        """A pagina manda o retangulo de cada peca visivel (em pixels reais) e a janela e recortada nelas."""
+    def plataforma(self):
+        return "mac" if IS_MAC else "win"
+
+    def shape(self, rects, dpr=None, largura_css=None):
+        """A pagina manda o retangulo de cada peca visivel (em pixels reais) e a janela e recortada nelas.
+        (No Mac a janela nao recorta: ela deixa o clique passar fora das pecas; dpr e largura convertem pra pontos.)"""
         try:
-            janela_win.set_region(janela_win.hwnd(), [tuple(r) for r in rects])
+            if IS_MAC:
+                janela_win.set_region(janela_win.hwnd(), [tuple(r) for r in rects], dpr, largura_css)
+            else:
+                janela_win.set_region(janela_win.hwnd(), [tuple(r) for r in rects])
             if TESTE:
                 import json
                 with open(os.path.join(DATA, ".teste_recorte.json"), "w") as f:
@@ -412,8 +451,8 @@ if __name__ == "__main__":
         TITLE, html=SPLASH, js_api=api,
         width=WIN_W, height=WIN_H, x=WIN_X, y=WIN_Y, resizable=False,
         frameless=True, easy_drag=False, shadow=False,
-        on_top=api._top, background_color="#0b0b0d", text_select=True,
+        on_top=api._top, background_color="#0b0b0d", text_select=True, transparent=IS_MAC,
     )
-    webview.start(boot, (win, api), gui="edgechromium", private_mode=False,
+    webview.start(boot, (win, api), gui="cocoa" if IS_MAC else "edgechromium", private_mode=False,
                   storage_path=os.path.join(DATA, ".janela_teste" if TESTE else ".janela"))
     os._exit(0)  # fecha captura e servidor junto com a janela

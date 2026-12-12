@@ -48,10 +48,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 #   RES  = arquivos do programa (pagina, gsap, versao). No .exe e a pasta interna do empacotador.
 #   DATA = o que e da pessoa (config com chaves, contexto, notas, transcricoes). No .exe fica em
 #          %LOCALAPPDATA%\TradutorDeCall, pra atualizar o programa sem apagar nada dela.
+#          No Mac: ~/Library/Application Support/Ponte.
 FROZEN = bool(getattr(sys, "frozen", False))
+IS_MAC = sys.platform == "darwin"
 RES = getattr(sys, "_MEIPASS", HERE)
-DATA = os.environ.get("TRADUTOR_DADOS") or (
-    os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "TradutorDeCall") if FROZEN else HERE)
+if IS_MAC:
+    _dados_inst = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Ponte")
+else:
+    _dados_inst = os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "TradutorDeCall")
+DATA = os.environ.get("TRADUTOR_DADOS") or (_dados_inst if FROZEN else HERE)
 os.makedirs(DATA, exist_ok=True)
 # arquivos da placa NVIDIA baixados na 1a abertura (quem instalou pelo .exe)
 for _d in glob.glob(os.path.join(DATA, "nvidia", "*", "bin")):
@@ -727,7 +732,14 @@ def set_paused(v):
 
 
 # ---------------------------------------------------------------- audio
+# No Mac nao existe "loopback" de saida: o som do sistema vem do ajudante ponte-audio (ScreenCaptureKit),
+# que aparece aqui como uma saida so, "Som do Mac". Microfones (e o BlackHole, se a pessoa usar) vem do soundcard.
+SOM_MAC = "Som do Mac"
+
+
 def loopback_names():
+    if IS_MAC:
+        return [SOM_MAC]
     import soundcard as sc
     return [m.name for m in sc.all_microphones(include_loopback=True) if m.isloopback]
 
@@ -735,6 +747,67 @@ def loopback_names():
 def mic_names():
     import soundcard as sc
     return [m.name for m in sc.all_microphones(include_loopback=False)]
+
+
+def default_output():
+    if IS_MAC:
+        return SOM_MAC
+    import soundcard as sc
+    return sc.default_speaker().name
+
+
+def ajudante_mac():
+    """Caminho do ponte-audio: dentro do .app (Contents/Frameworks) ou, rodando pelo codigo, em mac/."""
+    for c in (os.path.join(RES, "ponte-audio"), os.path.join(HERE, "mac", "ponte-audio")):
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+AVISO_PERMISSAO_MAC = ("Libera o Ponte em Ajustes do Sistema → Privacidade e Segurança → "
+                       "Gravação de Tela e Áudio do Sistema, e abre o Ponte de novo.")
+
+
+def gravar_som_mac(name, out_q, gen):
+    """Le o som do Mac do ponte-audio (float32 mono em 16 kHz) ate desligar a captacao ou trocar de saida."""
+    exe = ajudante_mac()
+    if not exe:
+        log("ponte-audio nao encontrado")
+        time.sleep(10)
+        return
+    proc = subprocess.Popen([exe, str(SR)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+    erros = []
+    threading.Thread(target=lambda: erros.extend(ln.decode("utf8", "ignore").strip() for ln in proc.stderr),
+                     daemon=True).start()
+    n = BLOCK * 4
+    try:
+        while gen == state["gen"] and not state["paused"]:
+            raw = b""
+            while len(raw) < n:
+                parte = proc.stdout.read(n - len(raw))
+                if not parte:
+                    break
+                raw += parte
+            if len(raw) < n:
+                break
+            d = np.frombuffer(raw, dtype=np.float32).copy()
+            rms = float(np.sqrt(np.mean(d * d))) if d.size else 0.0
+            energy[name] = energy.get(name, 0.0) * 0.8 + rms * 0.2
+            out_q.put((name, d))
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            pass
+    if gen == state["gen"] and not state["paused"]:   # parou sozinho: conta o porque
+        log("ponte-audio parou:", proc.returncode, " | ".join(erros)[-300:])
+        if proc.returncode == 3:
+            broadcast({"type": "toast", "text": AVISO_PERMISSAO_MAC})
+            time.sleep(20)
+        else:
+            time.sleep(3)
 
 
 def mic_mode():
@@ -752,6 +825,9 @@ def device_thread(name, out_q, gen):
     while gen == state["gen"]:
         if state["paused"]:   # desligado: nao grava nada (antes gastava ~15% de um nucleo parado)
             state["resume"].wait(1.0)
+            continue
+        if IS_MAC and not name.startswith("mic:"):
+            gravar_som_mac(name, out_q, gen)
             continue
         try:
             if name.startswith("mic:"):  # microfone do LAST (pra testar / falar)
@@ -771,7 +847,6 @@ def device_thread(name, out_q, gen):
 
 def capture_loop(out_q):
     """Modo auto: ouve todas as saidas e usa a que estiver tocando voz (fone ou caixa)."""
-    import soundcard as sc
     state["gen"] = 0
     while True:
         state["gen"] += 1
@@ -781,7 +856,7 @@ def capture_loop(out_q):
         want = state["device"] or AUTO
         names = loopback_names() if want == AUTO else [want]
         try:
-            default = sc.default_speaker().name
+            default = default_output()
         except Exception:
             default = names[0] if names else None
         active["name"] = default if want == AUTO else want
@@ -1260,8 +1335,7 @@ class H(BaseHTTPRequestHandler):
             self._json(out)
         elif self.path == "/devices":
             try:
-                import soundcard as sc
-                self._json({"devices": loopback_names(), "mics": mic_names(), "default": sc.default_speaker().name,
+                self._json({"devices": loopback_names(), "mics": mic_names(), "default": default_output(),
                             "current": state["device"] or AUTO, "active": active["name"]})
             except Exception as e:
                 self._json({"devices": [], "error": str(e)})
@@ -1317,7 +1391,10 @@ class H(BaseHTTPRequestHandler):
                     with open(fp, "w", encoding="utf8") as f:
                         f.write(str(body.get("text") or ""))
                     try:
-                        os.startfile(pasta)   # abre a pasta pra pessoa ver o arquivo
+                        if IS_MAC:
+                            subprocess.Popen(["open", pasta])
+                        else:
+                            os.startfile(pasta)   # abre a pasta pra pessoa ver o arquivo
                     except Exception:
                         pass
                     self._json({"ok": True, "path": fp})
@@ -1472,7 +1549,8 @@ def check_update():
         d = json.loads(urllib.request.urlopen(req, timeout=6).read())
         tag = d.get("tag_name") or ""
         if _ver(tag) > _ver(VERSION):
-            exe = next((a for a in d.get("assets", []) if a.get("name", "").lower().endswith(".exe")), None)
+            fim = ".dmg" if IS_MAC else ".exe"
+            exe = next((a for a in d.get("assets", []) if a.get("name", "").lower().endswith(fim)), None)
             r.update(nova=tag.lstrip("v"), notas=(d.get("body") or "")[:600], pagina=d.get("html_url"),
                      url=exe and exe.get("browser_download_url"), tamanho=exe and exe.get("size"))
     except Exception as e:
@@ -1490,7 +1568,10 @@ def do_update():
     import subprocess
     import tempfile
     import urllib.request
-    dest = os.path.join(tempfile.gettempdir(), f"Instalar-Tradutor-de-Call-{r['nova']}.exe")
+    if IS_MAC:   # no Mac: baixa o .dmg pra Downloads e abre; a pessoa arrasta o Ponte pra Aplicativos de novo
+        dest = os.path.join(os.path.expanduser("~"), "Downloads", f"Ponte-{r['nova']}.dmg")
+    else:
+        dest = os.path.join(tempfile.gettempdir(), f"Instalar-Tradutor-de-Call-{r['nova']}.exe")
     req = urllib.request.Request(url, headers={"User-Agent": "tradutor-de-call"})
     with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as f:
         total, done, last = int(resp.headers.get("Content-Length") or 0), 0, 0
@@ -1503,7 +1584,7 @@ def do_update():
             if total and done - last > total / 50:
                 last = done
                 broadcast({"type": "update_progress", "v": round(done / total, 3)})
-    subprocess.Popen([dest], close_fds=True)
+    subprocess.Popen(["open", dest] if IS_MAC else [dest], close_fds=True)
     threading.Timer(1.5, lambda: os._exit(0)).start()    # fecha o app pra o instalador trocar os arquivos
     return {"ok": True}
 

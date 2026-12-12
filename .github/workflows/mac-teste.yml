@@ -1,0 +1,60 @@
+# Gera o Ponte pra Mac e testa numa maquina Mac do GitHub (sem publicar nada).
+# Roda quando sobe algo no ramo "mac" ou pelo botao "Run workflow". O .dmg fica nos artefatos da execucao.
+name: Mac (teste)
+
+on:
+  push:
+    branches: ["mac"]
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-mac.txt pyinstaller
+
+      - name: Gerar o .app e o .dmg
+        run: bash gerar_mac.sh
+
+      - name: Teste do ajudante de som (ScreenCaptureKit)
+        continue-on-error: true
+        run: |
+          ( for i in 1 2 3; do say "hello, this is a test of the call translator" ; done ) &
+          build/mac/ponte-audio 16000 > /tmp/som.raw 2> /tmp/som.err &
+          p=$!; sleep 12; kill $p 2>/dev/null || true; wait $p 2>/dev/null; echo "saida: $?"
+          echo "erros:"; cat /tmp/som.err; ls -l /tmp/som.raw
+
+      - name: Abrir o app e esperar ficar pronto
+        continue-on-error: true
+        env:
+          TRADUTOR_SEM_ATUALIZAR: "1"
+        run: |
+          dist/Ponte.app/Contents/MacOS/Ponte &
+          for i in $(seq 1 120); do
+            if curl -fs http://127.0.0.1:8770/saude > /tmp/saude.json; then echo "pronto em ${i}x5s"; cat /tmp/saude.json; break; fi
+            sleep 5
+          done
+          curl -fs http://127.0.0.1:8770/ | head -c 300; echo
+          curl -fs http://127.0.0.1:8770/devices; echo
+          sleep 5; screencapture -x /tmp/tela.png || true
+          echo "---- log"; cat "$HOME/Library/Application Support/Ponte/tradutor_log.txt" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Ponte-Mac
+          path: |
+            dist/Ponte-Mac.dmg
+            /tmp/tela.png
+            /tmp/som.err
+          if-no-files-found: warn

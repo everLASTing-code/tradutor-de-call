@@ -21,6 +21,7 @@
 [data-theme="claro"]{--bg:#f4f2ec;--rise:#e9e6dd;--rise2:#dedacf;--line:#d8d3c6;--line2:#bdb6a6;--ink:#1a1814;--text:#3a362e;--mute:#6f6a5e;--dim:#9a9486;--green:#2e9e5f;--red:#d8483b}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+html.mac,html.mac body{background:transparent}   /* Mac: janela transparente, só as peças têm fundo */
 body.web{background:linear-gradient(160deg,#6f8f95,#b9a57c 55%,#5d6b46)}   /* só no navegador: um fundo pra ver as peças soltas */
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
@@ -422,7 +423,7 @@ function shape(){
       const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return;
       const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.height / 2, r.width / 2);
       rects.push([r.left * d, r.top * d, r.width * d, r.height * d, rad * d]); });
-    a.shape(rects); });
+    a.shape(rects, d, innerWidth); });
 }
 new ResizeObserver(shape).observe($("root"));
 document.querySelectorAll(".panel").forEach(p => new ResizeObserver(shape).observe(p));
@@ -1207,6 +1208,7 @@ let appReady = false;
 function setupApp(){
   const a = api(); if (!a || appReady) return; appReady = true;
   document.body.classList.remove("web");
+  if (a.plataforma) a.plataforma().then(p => { if (p === "mac"){ document.documentElement.classList.add("mac"); shape(); } }).catch(() => {});
   applyGlass();
   // sempre por cima: opcao salva, padrao Nao (LAST 30/11: Alt+Tab tem que tirar o app da frente)
   // (LAST 02/12) botao de fixar no topo, do lado do X: fixado = fica por cima mesmo no Alt+Tab
