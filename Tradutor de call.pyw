@@ -9,6 +9,21 @@ import socket
 import sys
 import threading
 
+if os.environ.get("TRADUTOR_DEBUG_ARGV"):   # teste: anota com que argumentos cada copia do programa foi aberta
+    with open(os.environ["TRADUTOR_DEBUG_ARGV"], "a", encoding="utf8") as _f:
+        _f.write(f"{os.getpid()} <- {os.getppid()} {sys.argv!r}\n")
+# Programa empacotado: bibliotecas (multiprocessing e cia.) abrem "o python" com -c pra rodar um ajudante.
+# Empacotado, "o python" e o proprio Ponte: sem isto, cada ajudante abriria outra janela do Ponte, em cadeia.
+if getattr(sys, "frozen", False) and len(sys.argv) > 1 and sys.argv[1].startswith("-") \
+        and not sys.argv[1].startswith(("--", "-psn")):
+    import multiprocessing
+    multiprocessing.freeze_support()   # se for ajudante do multiprocessing, roda e sai aqui
+    if "-c" in sys.argv:
+        _i = sys.argv.index("-c")
+        _code, sys.argv = sys.argv[_i + 1], ["-c"] + sys.argv[_i + 2:]
+        exec(_code, {"__name__": "__main__"})
+    sys.exit(0)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
 sys.path.insert(0, HERE)
