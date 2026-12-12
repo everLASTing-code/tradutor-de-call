@@ -25,9 +25,9 @@ cp icone/icone.png "$set_dir/icon_512x512@2x.png"
 iconutil -c icns "$set_dir" -o build/mac/icone.icns
 
 # 3) o programa (.app)
-"$py" -m PyInstaller --noconfirm --clean --windowed --name Ponte --icon build/mac/icone.icns \
+"$py" -m PyInstaller --noconfirm --clean --windowed --name Ponte --icon "$here/build/mac/icone.icns" \
   --osx-bundle-identifier com.everlasting.ponte \
-  --distpath dist --workpath build/mac/work --specpath build/mac \
+  --distpath "$here/dist" --workpath "$here/build/mac/work" --specpath "$here/build/mac" \
   --add-data "$here/icone:icone" --add-data "$here/pagina.html:." --add-data "$here/gsap.min.js:." \
   --add-data "$here/fonts:fonts" --add-data "$here/versao.txt:." \
   --add-data "$here/contexto_padrao.md:." --add-data "$here/termos_padrao.txt:." \
